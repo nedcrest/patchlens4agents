@@ -344,10 +344,17 @@ function maskCode(lines: string[], family: Family): string[] {
  */
 function braceEnd(code: string[], line: number, col: number, limit: number): number {
   let paren = 0, brace = 0, inBody = false;
+  // In the declaration's head, `<…>` after a name is a generic, and braces in
+  // it are a type: `Promise<{ a: number }>` is not the body. Arrows and
+  // comparisons (`=>`, `->`, `>=`) do not close it.
+  let angle = 0;
   for (let i = line; i <= limit; i++) {
     const s = code[i];
     for (let j = i === line ? col : 0; j < s.length; j++) {
       const c = s[j];
+      if (!inBody && c === "<" && /[\w$>\]]/.test(s[j - 1] ?? "")) { angle++; continue; }
+      if (!inBody && c === ">" && angle > 0 && s[j - 1] !== "=" && s[j - 1] !== "-") { angle--; continue; }
+      if (angle > 0) continue;
       if (c === "(" || c === "[") paren++;
       else if (c === ")" || c === "]") paren--;
       else if (c === "{") {

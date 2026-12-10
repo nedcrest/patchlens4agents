@@ -403,3 +403,11 @@ test("rust: lifetimes, char and raw strings, nested comments, impl blocks, mods,
     "function new 39-39",
   ]);
 });
+
+test("brace languages: braces in a generic return type are not the body", () => {
+  const ts = "async function load(dir: string): Promise<{ lens: Lens; base: string } | undefined> {\n  const x = a < b;\n  return f(() => 1);\n}\nfunction next() {}\n";
+  assert.equal(at(findSymbol(ts, "brace", "load")), "1-4");
+  assert.equal(at(findSymbol(ts, "brace", "next")), "5-5");
+  const kt = "fun <T> pick(xs: List<T>): Map<String, T> {\n  return xs.associateBy { it.toString() }\n}\n";
+  assert.equal(at(findSymbol(kt, "kotlin", "pick")), "1-3");
+});
