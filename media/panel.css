@@ -62,6 +62,7 @@ h1 { margin: 0; font-size: 1.35em; font-weight: 600; }
 .label { font-size: .75em; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 4px; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
+.extract .md { font-size: 1.3em; }
 .md a, .summary a { color: var(--vscode-textLink-foreground); }
 
 /* ─── groups (dropdowns) ─── */
@@ -74,38 +75,46 @@ details.group > summary::-webkit-details-marker { display: none; }
 details.group > summary::before { content: "▸"; color: var(--muted); width: 1em; transition: transform .12s; }
 details.group[open] > summary::before { transform: rotate(90deg); }
 details.group > summary:hover { background: var(--vscode-list-hoverBackground); }
+
+/* ─── colour by level: a hue per top-level group, fading with depth ─── */
+.group, .tile { --tone: hsl(var(--hue, 210) 62% 60% / max(.3, calc(1 - var(--d, 0) * .22))); }
+details.group > summary { border-left: 4px solid var(--tone); background: color-mix(in srgb, var(--tone) 9%, transparent); }
+.g-title { color: color-mix(in srgb, var(--tone) 45%, var(--vscode-foreground)); }
 .g-title { font-weight: 600; }
 .depth-0 > summary .g-title { font-size: 1.1em; }
 .count { font-size: .75em; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; }
-.g-summary { color: var(--muted); font-size: .9em; flex-basis: 100%; padding-left: 1.6em; }
-.group-body { padding: 6px 0 0 18px; border-left: 1px dashed var(--line); margin-left: 12px; }
+.g-summary { color: var(--muted); font-size: 1.17em; flex-basis: 100%; padding-left: 1.6em; }
+.group-body { padding: 6px 0 0 18px; border-left: 1px dashed var(--tone); margin-left: 12px; }
 
 /* ─── tiles ─── */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
 .tile {
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  background: color-mix(in srgb, var(--tone) 7%, var(--card));
+  border: 1px solid var(--line); border-left: 4px solid var(--tone); border-radius: var(--radius);
   padding: 10px 12px; cursor: pointer; min-width: 0;
   transition: border-color .15s, box-shadow .3s;
 }
-.tile:hover { border-color: var(--accent); }
-.tile.open { grid-column: 1 / -1; cursor: default; border-color: var(--accent); }
+.tile:hover { border-color: var(--accent); border-left-color: var(--tone); }
+.tile.open { grid-column: 1 / -1; cursor: default; border-color: var(--accent); border-left-color: var(--tone); }
 .tile .grid { margin: 12px 0 2px; }
-.tile .tile { background: var(--vscode-editor-background); }
-.tile.st-proposed { border-left: 3px solid var(--proposed); }
-.tile.st-changed { border-left: 3px solid var(--changed); }
+.tile .tile { background: color-mix(in srgb, var(--tone) 6%, var(--vscode-editor-background)); }
+/* Status shows in the frame, so the left stripe can keep the level colour. */
+.tile.st-proposed { border-style: dashed; border-color: var(--proposed); border-left: 4px solid var(--tone); }
+.tile.st-changed { border-color: var(--changed); border-left: 4px solid var(--tone); }
 .tile.flash { box-shadow: 0 0 0 3px var(--accent); }
 
 .tile-top { display: flex; align-items: baseline; gap: 8px; }
 .kind {
-  flex: 0 0 auto; font: 600 .7em var(--mono); color: var(--muted); border: 1px solid var(--line);
+  flex: 0 0 auto; font: 600 .7em var(--mono); color: var(--tone); border: 1px solid var(--tone);
   border-radius: 4px; padding: 0 4px; min-width: 2.2em; text-align: center;
 }
-.tile h3 { margin: 0; font-size: 1em; font-weight: 600; overflow-wrap: anywhere; }
+.tile h3 { margin: 0; font-size: 1.15em; font-weight: 600; overflow-wrap: anywhere; }
 .status { margin-left: auto; font-size: .72em; text-transform: uppercase; letter-spacing: .05em; padding: 0 6px; border-radius: 8px; border: 1px solid currentColor; }
 .status.proposed { color: var(--proposed); }
 .status.changed { color: var(--changed); }
 .where { font: .8em var(--mono); color: var(--muted); margin: 3px 0 0; overflow-wrap: anywhere; }
-.summary { margin: 6px 0 0; }
+/* Captions are the point of a tile: 30 % larger than the UI text (user, 2026-12-10). */
+.summary { margin: 6px 0 0; font-size: 1.3em; line-height: 1.45; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .chip { font-size: .75em; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
@@ -114,7 +123,7 @@ details.group > summary:hover { background: var(--vscode-list-hoverBackground); 
 
 .bar { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 
-.details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); cursor: text; }
+.details { font-size: 1.3em; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); cursor: text; }
 
 /* ─── code ─── */
 .code { margin-top: 10px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: text; }
@@ -133,7 +142,7 @@ details.group > summary:hover { background: var(--vscode-list-hoverBackground); 
 
 /* ─── proposed change ─── */
 .change { margin-top: 12px; cursor: text; }
-.why { margin: 2px 0 6px; }
+.why { margin: 2px 0 6px; font-size: 1.3em; }
 .diff { font: .9em/1.45 var(--mono); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; padding: 6px 0; background: var(--vscode-editor-background); }
 .diff div { white-space: pre; padding: 0 12px 0 0; }
 .diff .sign { display: inline-block; width: 2em; text-align: center; color: var(--muted); user-select: none; }

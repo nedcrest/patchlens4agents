@@ -114,7 +114,7 @@ function render(): void {
     app.appendChild(box);
   }
 
-  lens.groups.forEach((g) => app.appendChild(groupEl(g, 0)));
+  lens.groups.forEach((g, i) => app.appendChild(groupEl(g, 0, HUES[i % HUES.length])));
   applyFilter();
   window.scrollTo(0, scroll);
 }
@@ -124,8 +124,14 @@ function countTiles(g: ViewGroup): number {
   return inTiles(g.tiles) + g.groups.reduce((n, c) => n + countTiles(c), 0);
 }
 
-function groupEl(g: ViewGroup, depth: number): HTMLElement {
+/** One hue per top-level group; everything inside inherits it (CSS --hue)
+ *  and fades with depth (--d), so what belongs to what shows at a glance. */
+const HUES = [210, 150, 35, 280, 350, 185, 60, 320];
+
+function groupEl(g: ViewGroup, depth: number, hue?: number): HTMLElement {
   const d = el("details", `group depth-${Math.min(depth, 3)}`);
+  if (hue !== undefined) d.style.setProperty("--hue", String(hue));
+  d.style.setProperty("--d", String(depth));
   d.dataset.group = g.id;
   d.open = state.groups[g.id] ?? g.open;
   d.addEventListener("toggle", () => { state.groups[g.id] = d.open; save(); });
@@ -135,22 +141,24 @@ function groupEl(g: ViewGroup, depth: number): HTMLElement {
   if (g.summary) s.appendChild(htmlEl("span", "g-summary", g.summary));
   d.appendChild(s);
   const body = el("div", "group-body");
-  if (g.tiles.length) body.appendChild(gridEl(g.tiles));
+  if (g.tiles.length) body.appendChild(gridEl(g.tiles, depth + 1));
   g.groups.forEach((c) => body.appendChild(groupEl(c, depth + 1)));
   d.appendChild(body);
   return d;
 }
 
-function gridEl(tiles: ViewTile[]): HTMLElement {
+function gridEl(tiles: ViewTile[], depth: number): HTMLElement {
   const grid = el("div", "grid");
-  tiles.forEach((t) => grid.appendChild(tileEl(t)));
+  tiles.forEach((t) => grid.appendChild(tileEl(t, depth)));
   return grid;
 }
 
-function tileEl(t: ViewTile): HTMLElement {
+function tileEl(t: ViewTile, depth: number): HTMLElement {
   const open = state.open.includes(t.id);
   const box = el("article", `tile st-${t.status}${open ? " open" : ""}`);
   box.dataset.id = t.id;
+  box.dataset.d = String(depth);
+  box.style.setProperty("--d", String(depth));
   box.dataset.text = [t.title, t.where ?? "", stripTags(t.summary), t.tags.join(" ")].join(" ").toLowerCase();
 
   const top = el("div", "tile-top");
@@ -196,7 +204,7 @@ function tileEl(t: ViewTile): HTMLElement {
       c.appendChild(htmlEl("div", "", t.change.diff));
       box.appendChild(c);
     }
-    if (t.tiles.length) box.appendChild(gridEl(t.tiles));
+    if (t.tiles.length) box.appendChild(gridEl(t.tiles, depth + 1));
   }
 
   box.addEventListener("click", (e) => {
@@ -268,7 +276,7 @@ function rerenderTile(id: string): void {
   const t = findTile(id);
   const old = tileNode(id);
   if (!t || !old) return render();
-  old.replaceWith(tileEl(t));
+  old.replaceWith(tileEl(t, Number(old.dataset.d ?? 1)));
   applyFilter();
 }
 
