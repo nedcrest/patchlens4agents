@@ -30,13 +30,16 @@ interface State {
   selected: string;
   /** "analysis", a commit sha, or "prepush". */
   view: string;
+  /** The change whose diff is in the bottom drawer, and the drawer's height. */
+  drawer: string;
+  drawerH: number;
 }
 
 const vscode = acquireVsCodeApi();
 /** Every message to the extension goes through here, typed. */
 const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis",
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340,
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -182,9 +185,11 @@ function renderMain(): void {
   if (inCommitView()) {
     renderCommitView(main);
     applyFilter();
+    renderDrawer();
     window.scrollTo(0, scroll);
     return;
   }
+  renderDrawer();   // leaving a commit view closes it
 
   if (lens.problems.length) {
     const d = el("details", "problems");
@@ -621,32 +626,105 @@ function changeEl(ch: ViewChange, withCommit: boolean): HTMLElement {
   }
   if (chips.childNodes.length) box.appendChild(chips);
   const bar = el("div", "bar");
-  const open = state.code.includes(ch.id);
-  bar.appendChild(button(open ? "Hide diff" : "Diff", "The lines this change added and removed", () => {
-    toggleIn(state.code, ch.id, !state.code.includes(ch.id));
-    save();
-    select(ch.id);
-  }, open ? "on" : ""));
+  const shown = state.drawer === ch.id;
+  bar.appendChild(button(shown ? "Diff ▾" : "Diff", "The lines this change added and removed, in the panel below",
+    () => { openDrawer(shown ? "" : ch.id); select(ch.id); }, shown ? "on" : ""));
   if (ch.kind !== "removed") {
     bar.appendChild(button("Open in editor ↗", "The file as it is now, at this symbol",
       () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined })));
   }
   box.appendChild(bar);
-  if (open) {
-    const got = diffCache.get(ch.id);
-    const d = el("div", "code");
-    if (got) d.appendChild(htmlEl("div", "code-body", got));
-    else {
-      d.appendChild(el("div", "pending", "Reading the diff…"));
-      if (!diffPending.has(ch.id)) {
-        diffPending.add(ch.id);
-        send({ type: "diff", key: ch.id, repo: ch.repo, sha: ch.sha, path: ch.path, start: ch.lines?.start, end: ch.lines?.end, gen });
-      }
-    }
-    box.appendChild(d);
-  }
   return box;
 }
+
+// ─────────────────────────────── the diff drawer ───────────────────────────────
+//
+// A diff opens in a panel along the bottom of the work area (beside the tree,
+// full width), not inside its tile: long lines stay readable, the tiles stay
+// in place, and the next "Diff" replaces what is shown. Drag its top edge to
+// resize; Esc or × closes it.
+
+function allChanges(): ViewChange[] {
+  return [...commitCache.values()].flatMap((c) => c.changes);
+}
+
+function openDrawer(id: string): void {
+  state.drawer = id;
+  save();
+  renderDrawer();
+}
+
+function renderDrawer(): void {
+  let box = document.getElementById("drawer");
+  const ch = state.drawer ? allChanges().find((x) => x.id === state.drawer) : undefined;
+  const main = document.getElementById("main");
+  if (!ch || !inCommitView()) {
+    box?.remove();
+    if (main) main.style.paddingBottom = "";
+    return;
+  }
+  if (!box) {
+    box = el("section", "drawer");
+    box.id = "drawer";
+    document.body.appendChild(box);
+  }
+  box.textContent = "";
+  box.style.setProperty("--hue", String(KIND_HUES[kindIndex(ch.kind)]));
+  box.style.height = `${state.drawerH}px`;
+  // Along the main column: from its left edge to the right of the window.
+  const left = main ? main.getBoundingClientRect().left : 20;
+  box.style.left = `${left}px`;
+  if (main) main.style.paddingBottom = `${state.drawerH + 16}px`;
+
+  const grip = el("div", "drawer-grip");
+  grip.title = "Drag to resize";
+  grip.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const y0 = e.clientY, h0 = state.drawerH;
+    const move = (m: MouseEvent) => {
+      state.drawerH = Math.max(120, Math.min(window.innerHeight - 120, h0 + (y0 - m.clientY)));
+      box!.style.height = `${state.drawerH}px`;
+      if (main) main.style.paddingBottom = `${state.drawerH + 16}px`;
+    };
+    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); save(); };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  });
+  box.appendChild(grip);
+
+  const head = el("div", "drawer-head");
+  head.appendChild(el("span", "kind", KIND_SIGN[ch.kind]));
+  head.appendChild(el("b", undefined, ch.symbol ?? ch.path.split("/").pop()!));
+  head.appendChild(el("span", "where", `${ch.file} · ${ch.short}`));
+  head.appendChild(el("span", `status ${ch.kind}`, `+${ch.added} −${ch.removed}`));
+  const tools = el("span", "drawer-tools");
+  if (ch.kind !== "removed") {
+    tools.appendChild(button("Open in editor ↗", "The file as it is now, at this symbol",
+      () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined })));
+  }
+  tools.appendChild(button("Show tile", "Scroll to this change's tile", () => goTo(ch.id), "quiet"));
+  tools.appendChild(button("×", "Close (Esc)", () => { openDrawer(""); renderMain(); }, "quiet"));
+  head.appendChild(tools);
+  if (ch.why) head.appendChild(htmlEl("span", "drawer-why", ch.why));
+  box.appendChild(head);
+
+  const body = el("div", "drawer-body");
+  const got = diffCache.get(ch.id);
+  if (got) body.innerHTML = got;
+  else {
+    body.appendChild(el("div", "pending", "Reading the diff…"));
+    if (!diffPending.has(ch.id)) {
+      diffPending.add(ch.id);
+      send({ type: "diff", key: ch.id, repo: ch.repo, sha: ch.sha, path: ch.path, start: ch.lines?.start, end: ch.lines?.end, gen });
+    }
+  }
+  box.appendChild(body);
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.drawer) { openDrawer(""); renderMain(); }
+});
+window.addEventListener("resize", () => renderDrawer());
 
 // ─────────────────────────────── the tree ───────────────────────────────
 //
@@ -969,7 +1047,7 @@ window.addEventListener("message", (e: MessageEvent<ToTab>) => {
       if (m.gen !== gen) break;
       diffPending.delete(m.key);
       diffCache.set(m.key, m.html);
-      if (inCommitView()) renderMain();
+      if (m.key === state.drawer) renderDrawer();
       break;
     case "recolour":
       // New colours: everything fetched so far is in the old ones.

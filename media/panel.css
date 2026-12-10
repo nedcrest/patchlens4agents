@@ -222,3 +222,20 @@ body.vscode-light .trow.hit .tname { color: hsl(var(--hue, 210) 70% 36%); }
 .diff .hunk:first-child { border-top: 0; }
 details.group > summary .chip.link { margin-left: auto; }
 .diff .num { display: inline-block; width: 3.2em; text-align: right; padding-right: .6em; color: var(--vscode-editorLineNumber-foreground); user-select: none; }
+
+/* ─── the diff drawer: along the bottom of the work area ─── */
+.drawer {
+  position: fixed; right: 20px; bottom: 0; z-index: 20; display: flex; flex-direction: column;
+  background: var(--vscode-editor-background); border: 1px solid var(--line); border-bottom: 0;
+  border-top: 3px solid hsl(var(--hue, 210) 60% 55%); border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, .35);
+}
+.drawer-grip { height: 6px; cursor: ns-resize; flex: 0 0 auto; }
+.drawer-grip:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.drawer-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 2px 12px 8px; border-bottom: 1px solid var(--line); }
+.drawer-head .where { font: .85em var(--mono); color: var(--muted); }
+.drawer-head .status { margin-left: 0; }
+.drawer-why { flex-basis: 100%; font-size: 1.15em; }
+.drawer-tools { margin-left: auto; display: flex; gap: 6px; }
+.drawer-body { overflow: auto; flex: 1 1 auto; }
+.drawer-body .diff { border: 0; border-radius: 0; font-size: var(--vscode-editor-font-size, 13px); }

@@ -23,7 +23,7 @@ const dirs: Record<string, any> = {}, outs: Record<string, any> = {};
 const SKIP = new Set(["node_modules", "__pycache__", "dist", "build", "target", "venv"]);
 const list = (rel: string) => { const abs = path.join(base, rel); dirs[rel] = readdirSync(abs).filter((n) => !n.startsWith(".")).map((n) => ({ name: n, dir: statSync(path.join(abs, n)).isDirectory() }))
   .filter((e) => !(e.dir && SKIP.has(e.name))).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
-  for (const e of dirs[rel]) { const c = rel ? rel + "/" + e.name : e.name; if (e.dir) list(c); else if (/\.(py|sql|ya?ml|kt)$/.test(e.name)) outs[c] = outline(readFileSync(path.join(base, c), "utf8"), langOf(c)); } };
+  for (const e of dirs[rel]) { const c = rel ? rel + "/" + e.name : e.name; if (e.dir) list(c); else if (/\.(py|sql|ya?ml|kt|kts|ts|rs|toml)$/.test(e.name)) outs[c] = outline(readFileSync(path.join(base, c), "utf8"), langOf(c)); } };
 list("");
 (async () => {
   // Commits, their changes with the notes' whys, and each change's diff.
