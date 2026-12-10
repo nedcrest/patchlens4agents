@@ -13,7 +13,8 @@ import { diffLines } from "diff";
 import * as vscode from "vscode";
 import { parseLens, type Group, type Lens, type Tile } from "./lens";
 import { escapeHtml, highlight } from "./highlight";
-import { dbtFile, locate, type Located } from "./resolve/locate";
+import { dbtFile } from "./resolve/dbt";
+import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
 import { inside } from "./resolve/paths";
 

@@ -19,9 +19,8 @@ import * as path from "node:path";
 import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
-import { dbtFile } from "./resolve/dbt";
-import { baseOfLens, inside } from "./resolve/paths";
-import { closest, findSymbol, langOf, outline, outlineNames, type Block } from "./resolve/symbols";
+import { baseOfLens } from "./resolve/paths";
+import { resolveInText, tileFile } from "./resolve/resolve";
 
 const tty = process.stdout.isTTY;
 const paint = (code: string) => (s: string) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
@@ -158,41 +157,20 @@ async function checkOne(file: string): Promise<number> {
 
 async function resolveTile(t: Tile, base: string): Promise<{ line?: string; problem?: string; warning?: string }> {
   if (!t.path && !t.dbt) return {};
-  const where = `${t.path ?? "dbt:" + t.dbt}${t.symbol ? " › " + t.symbol : ""}`;
-  if (t.path && !inside(base, t.path)) return { problem: `${where}: outside ${base} — paths start at the folder holding .analysis` };
-  const abs = t.path ? inside(base, t.path) : await dbtFile(base, t.dbt!);
-  if (!abs) return { problem: `${where}: no dbt model, seed or macro named '${t.dbt}' under ${base}` };
+  const at = await tileFile(base, t);
+  if ("problem" in at) return { problem: at.problem };
   let text: string;
-  try { text = await fs.readFile(abs, "utf8"); } catch { return { problem: `${where}: file not found (${abs})` }; }
-  const fileLines = text.split(/\r?\n/);
-  const lang = langOf(abs);
-  let block: Block | undefined;
-  let how = "";
-  let warning: string | undefined;
-  if (t.symbol) {
-    block = findSymbol(text, lang, t.symbol);
-    how = "symbol";
-    if (!block) {
-      const near = closest(t.symbol, outlineNames(outline(text, lang)));
-      const hint = near.length ? `; did you mean ${near.join(", ")}?` : lang === "other" ? `; no parser for this file type — use range` : "";
-      return { problem: `${where}: symbol not found${hint}` };
-    }
-  } else if (t.range) {
-    if (t.range.end > fileLines.length) return { problem: `${where}: range ${t.range.start}-${t.range.end} is past the end (${fileLines.length} lines)` };
-    block = { start: t.range.start - 1, end: t.range.end - 1 };
-    how = "range";
-    // Ask for a symbol only where the file has some to point at.
-    const names = outlineNames(outline(text, lang));
-    if (names.length) {
-      warning = `${t.title}: located by range — a symbol survives edits; this file has ${names.slice(0, 6).join(", ")}${names.length > 6 ? ", …" : ""}`;
-    }
-  } else {
-    return { line: `${"whole".padEnd(9)} ${where}  ${dim(`(${fileLines.length} lines)`)}` };
-  }
-  const first = fileLines[block.start].trim().slice(0, 48);
-  const last = fileLines[block.end].trim().slice(0, 32);
-  const span = `${block.start + 1}-${block.end + 1}`.padEnd(9);
-  return { warning, line: `${span} ${where}${how === "range" ? dim(" (range)") : ""}  ${dim("| " + first + (block.end > block.start ? "  …  " + last : ""))}` };
+  try { text = await fs.readFile(at.file, "utf8"); } catch { return { problem: `${at.shown}: file not found (${at.file})` }; }
+  const r = resolveInText(text, at, t);
+  if (r.problem) return { problem: r.problem, warning: r.warning };
+  const where = `${at.shown}${t.symbol ? " › " + t.symbol : ""}`;
+  const lines = text.split(/\r?\n/);
+  if (!r.block) return { warning: r.warning, line: `${"whole".padEnd(9)} ${where}  ${dim(`(${lines.length} lines)`)}` };
+  const first = lines[r.block.start].trim().slice(0, 48);
+  const last = lines[r.block.end].trim().slice(0, 32);
+  const span = `${r.block.start + 1}-${r.block.end + 1}`.padEnd(9);
+  const tail = r.block.end > r.block.start ? "  …  " + last : "";
+  return { warning: r.warning, line: `${span} ${where}${r.via === "range" ? dim(" (range)") : ""}  ${dim("| " + first + tail)}` };
 }
 
 /** The lens rules from the skill that a machine can check. Warnings, not errors. */
