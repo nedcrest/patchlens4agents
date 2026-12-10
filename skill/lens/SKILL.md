@@ -13,11 +13,16 @@ group. The user thinks visually and works on codebases too big to hold in his
 head; the lens is how he sees a task. **A lens he has to debug is worse than
 none** — so you check it before he sees it.
 
+It draws what your analysis **found** (codebase search, reading, the
+analysis skills) — it is not a reason to scan more code, and PatchLens itself
+never searches or indexes anything.
+
 ## When
 
 - Discovery of a task with a ticket: start the lens when you start reading code,
   next to CONTEXT.md (after `jira-corpus`, before or with `save-context`).
 - You propose a plan: add `status: proposed` tiles with the change and its why.
+- You commit on the task, or are about to push: see "Commits and push".
 - He asks for one.
 
 Not for a one-file fix or a question answered in a sentence.
@@ -38,7 +43,7 @@ Not for a one-file fix or a question answered in a sentence.
 4. **Check.** `patchlens check <lens folder>` until `0 problems`. It resolves
    every symbol with the extension's resolver and prints the lines it found:
    read them — a symbol can resolve to the wrong block. Fix warnings unless you
-   can say why not.
+   can say why not. What each message means: `references/check-failures.md`.
 5. **Extract last.** Three short paragraphs: the task, what was found, the plan.
    A read-only lens ("how does X work") has no plan: write what to look at
    first and the open questions instead, and no proposed tiles.
@@ -87,8 +92,9 @@ groups:
             rows = [r for day in week.days for r in retry(3)(self.fetch_day)(day)]
 ```
 
-Every field: `references/format.md`. How to name a symbol in Python, SQL/Jinja,
-dbt, Kotlin (DSL blocks), YAML, TOML: `references/symbols.md`. A full real lens:
+Every field, and the commit note's: `references/format.md`. How to name a
+symbol in Python, SQL/Jinja, dbt, Kotlin (DSL blocks), Rust, TS, YAML, TOML,
+HTML templates: `references/symbols.md`. A full real lens:
 `references/example-python-service.yaml`.
 
 ## Rules
@@ -125,9 +131,10 @@ PatchLens is a visualiser: git knows *what* changed; only you know *why*.
   "Before push" view is what he reviews.
 - **Once per repository**: `patchlens hooks install` — pre-commit, post-commit
   and pre-push reminders; they never block.
-- The lens is found from the branch name (`SHOP-1234-…`). On a default branch,
-  `git config patchlens.lens <task folder>`, and `git: [{ since: <sha> }]` in
-  the lens says where the task's commits start.
+- The lens is found from the branch name (`SHOP-1234-…`), else from
+  `git config patchlens.lens <task folder>`, else pass `--lens <task folder>`
+  (to `note-commit`, `commits`). On a default branch, `git: [{ since: <sha> }]`
+  in the lens says where the task's commits start.
 
 ## Lens and CONTEXT.md
 
@@ -135,12 +142,3 @@ CONTEXT.md is the narrative — what was read, decided, ruled out, and why. The
 lens is the map — where things are and what is proposed. CONTEXT.md links to
 the lens and does not list files and symbols; the extract does not repeat
 CONTEXT.md's argument. When code changes, both are rewritten, not appended.
-
-## When check fails
-
-- `symbol not found; did you mean X?` — usually a wrong parent or a typo; take
-  the suggestion if it is the same code.
-- `no parser for this file type — use range` — give `range: "12-40"`.
-- `file not found` — the path does not start at the folder holding `.analysis`.
-- `link to 'x', which is not a tile` — give the target an `id`.
-- Schema errors name the field: a misspelt key is an "additional property".

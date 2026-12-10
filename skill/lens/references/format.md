@@ -15,6 +15,7 @@ check` validates against it. YAML and JSON are both read; write YAML.
 | `agent` | | Who wrote it: `"Claude Code (opus-5.5)"`. |
 | `repos` | | Repository folders the task touches, as paths start. |
 | `extract` | | Markdown, 3–8 lines: task, finding, plan. |
+| `git` | | `[{ repo: "", since: <sha> }]` — where the task's commits start per repository, when the branch name does not say (work on a default branch). `repo` is the folder under the base; omit for the base itself. |
 
 ## Group (a dropdown)
 
@@ -50,3 +51,15 @@ Each top-level group gets its own colour; everything inside inherits it.
 
 A tile without `path` / `dbt` is a note (no code), e.g. a proposed new file:
 put the new code in `change.new` and the intended path in the title.
+
+## Commit note — `lens/commits/<short sha>.yaml`
+
+Written by `patchlens note-commit`; you fill in the whys. A rerun keeps them.
+
+| field | filled by | what |
+|---|---|---|
+| `commit`, `repo`, `subject` | git | Which commit; `repo` is its folder under the base ("" = the base). |
+| `why` | git, then you | Starts as the first paragraph of the commit message; correct it. The reason the whole commit shares. |
+| `changes[]` | git | One per changed function / class / CTE (`symbol`), or per file (`path` only) for changes outside any symbol: `kind` (added / changed / removed), `added`, `removed` lines. |
+| `changes[].why` | you | One sentence: what *this* change is for. Leave the shared reason to the commit's `why`. |
+| `changes[].tile` | you | The analysis tile this change carries out (that tile needs an `id`). |
