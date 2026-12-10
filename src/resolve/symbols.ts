@@ -11,7 +11,7 @@
 
 export interface Block { start: number; end: number }
 
-export type Lang = "python" | "kotlin" | "sql" | "yaml" | "toml" | "brace" | "other";
+export type Lang = "python" | "kotlin" | "sql" | "yaml" | "toml" | "template" | "brace" | "other";
 
 export function langOf(path: string): Lang {
   const ext = path.toLowerCase().split(".").pop() ?? "";
@@ -20,6 +20,7 @@ export function langOf(path: string): Lang {
   if (ext === "sql") return "sql";
   if (ext === "yml" || ext === "yaml") return "yaml";
   if (ext === "toml" || ext === "ini" || ext === "cfg") return "toml";
+  if (["html", "htm", "jinja", "jinja2", "j2", "njk", "twig"].includes(ext)) return "template";
   if (["ts", "tsx", "js", "jsx", "mjs", "java", "scala", "go", "cs", "rs", "swift", "c", "cpp", "h"].includes(ext)) return "brace";
   return "other";
 }
@@ -36,6 +37,7 @@ export function findSymbol(text: string, lang: Lang, symbol: string): Block | un
     case "yaml": return nested(lines, parts, findYaml);
     case "sql": return findSql(lines, symbol.trim(), { start: 0, end: lines.length - 1 });
     case "toml": return findToml(lines, symbol.trim());
+    case "template": return findSql(lines, symbol.trim(), { start: 0, end: lines.length - 1 });
     default: return nested(lines, parts, findBrace) ?? nested(lines, parts, findPython);
   }
 }
@@ -234,7 +236,7 @@ function nextCode(lines: string[], from: number, limit: number): number | undefi
 /** A CTE (`name as (`) or a Jinja block (`{% macro name(` … `{% endmacro %}`). */
 function findSql(lines: string[], name: string, within: Block): Block | undefined {
   const n = esc(name);
-  const tag = new RegExp(`\\{%-?\\s*(macro|test|materialization|snapshot|docs)\\s+${n}\\b`, "i");
+  const tag = new RegExp(`\\{%-?\\s*(macro|test|materialization|snapshot|docs|block|call)\\s+${n}\\b`, "i");
   for (let i = within.start; i <= within.end; i++) {
     const m = tag.exec(lines[i]);
     if (!m) continue;
@@ -320,6 +322,7 @@ export function outline(text: string, lang: Lang): OutlineNode[] {
     case "sql": return outlineSql(lines);
     case "yaml": return outlineYaml(lines);
     case "toml": return outlineToml(lines);
+    case "template": return outlineSql(lines);
     default: return [];
   }
 }
@@ -373,13 +376,13 @@ function outlineBrace(lines: string[]): OutlineNode[] {
 
 function outlineSql(lines: string[]): OutlineNode[] {
   const out: OutlineNode[] = [];
-  const tag = /\{%-?\s*(macro|test|materialization|snapshot)\s+(\w+)/i;
+  const tag = /\{%-?\s*(macro|test|materialization|snapshot|block)\s+(\w+)/i;
   const cte = /(?:^|[\s,(])(\w+)\s+as\s*\(/i;
   for (let i = 0; i < lines.length; i++) {
     const t = tag.exec(lines[i]);
     if (t) {
       const b = findSql(lines, t[2], { start: i, end: lines.length - 1 });
-      out.push({ name: t[2], kind: "macro", start: i, end: b?.end ?? i, children: [] });
+      out.push({ name: t[2], kind: /^block$/i.test(t[1]) ? "block" : "macro", start: i, end: b?.end ?? i, children: [] });
       continue;
     }
     const c = cte.exec(lines[i]);
@@ -450,7 +453,8 @@ function findToml(lines: string[], symbol: string): Block | undefined {
   }
   if (start >= 0) {
     if (end < 0) end = lines.length - 1;
-    while (end > start && blank(lines[end])) end--;
+    // Blank lines and comments just above the next table introduce that table.
+    while (end > start && (blank(lines[end]) || /^\s*#/.test(lines[end]))) end--;
     return { start, end };
   }
   // A key: `table.key` or a top-level `key`.

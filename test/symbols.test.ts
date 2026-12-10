@@ -249,3 +249,13 @@ test("did you mean: a typo, a wrong parent, nothing close", () => {
   assert.equal(closest("Reader.login", names)[0], "Loader.login");
   assert.deepEqual(closest("completely_else", names), []);
 });
+
+test("templates: Jinja blocks and macros in HTML; toml tables stop before the next table's comment", () => {
+  const html = "<html>\n{% block content %}\n  <p>x</p>\n{% endblock %}\n{% macro row(r) %}<tr></tr>{% endmacro %}\n";
+  assert.equal(langOf("templates/index.html"), "template");
+  assert.equal(at(findSymbol(html, "template", "content")), "2-4");
+  assert.equal(at(findSymbol(html, "template", "row")), "5-5");
+  assert.deepEqual(shape(outline(html, "template")), ["block content 2-4", "macro row 5-5"]);
+  const toml = "[a]\nx = 1\n\n# ─── b ───\n[b]\ny = 2\n";
+  assert.equal(at(findSymbol(toml, "toml", "a")), "1-2");
+});
