@@ -911,7 +911,7 @@ function dirNode(rel: string, name: string, depth: number): HTMLElement {
 
 function langBadge(name: string): string {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  return ({ py: "Py", sql: "SQL", kt: "Kt", kts: "Kt", yml: "Y", yaml: "Y", md: "M↓", toml: "T", json: "{}", ts: "TS", js: "JS", tf: "TF" } as Record<string, string>)[ext] ?? "·";
+  return ({ py: "Py", sql: "SQL", kt: "Kt", kts: "Kt", rs: "Rs", yml: "Y", yaml: "Y", md: "M↓", toml: "T", json: "{}", ts: "TS", js: "JS", tf: "TF", html: "<>", wgsl: "WG" } as Record<string, string>)[ext] ?? "·";
 }
 
 function fileNode(rel: string, name: string, depth: number): HTMLElement {

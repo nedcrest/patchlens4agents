@@ -22,7 +22,7 @@ import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
 import { buildNote, missingWhys, noteText, parseNote, readNotes } from "./commits";
-import { commitChanges, commitMessage, currentBranch, reposOf, stagedChanges, taskCommits, taskOfBranch } from "./git";
+import { commitChanges, commitMessage, currentBranch, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -255,8 +255,11 @@ async function commits(args: Args): Promise<number> {
   const bySha = (sha: string) => notes.find((n) => n.note && (sha.startsWith(n.note.commit) || n.note.commit.startsWith(sha)));
   let missing = 0;
   for (const r of await reposOf(loaded.base, loaded.lens.repos)) {
-    const list = await taskCommits(r.dir, loaded.lens.since.get(r.name));
+    const list = await lensCommits(r.dir, loaded.lens.task, loaded.lens.since.get(r.name));
     console.log(dim(`${r.name || path.basename(r.dir)} · ${list.length} commit${list.length === 1 ? "" : "s"}`));
+    if (!list.length && !loaded.lens.since.get(r.name)) {
+      console.log(dim(`  (this branch is not named after ${loaded.lens.task ?? "the task"} and the lens has no git: [{since}] — so no commits are the task's)`));
+    }
     for (const c of list) {
       const n = bySha(c.sha);
       const gaps = n?.note ? missingWhys(n.note).length : 0;
@@ -383,7 +386,7 @@ async function hook(args: Args): Promise<number> {
       const notes = await readNotes(dir);
       const owed: string[] = [];
       for (const r of await reposOf(loaded.base, loaded.lens.repos)) {
-        for (const c of await taskCommits(r.dir, loaded.lens.since.get(r.name))) {
+        for (const c of await lensCommits(r.dir, loaded.lens.task, loaded.lens.since.get(r.name))) {
           if (c.pushed) continue;
           const n = notes.find((x) => x.note && (c.sha.startsWith(x.note.commit) || x.note.commit.startsWith(c.sha)))?.note;
           if (!n) owed.push(`${c.short} (no note)`);

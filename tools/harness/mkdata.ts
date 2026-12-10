@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseLens, type Group, type Tile } from "../../src/lens";
 import { outline, langOf } from "../../src/resolve/symbols";
-import { commitChanges, commitMessage, fileDiffText, reposOf, taskCommits } from "../../src/git";
+import { commitChanges, commitMessage, fileDiffText, lensCommits, reposOf } from "../../src/git";
 import { readNotes, missingWhys } from "../../src/commits";
 import { renderUnified } from "../../src/diffhtml";
 const lensFile = process.argv[2], out = process.argv[3];
@@ -31,7 +31,7 @@ list("");
   const noteFor = (sha: string) => notes.find((n) => n.note && (sha.startsWith(n.note.commit) || n.note.commit.startsWith(sha)))?.note;
   const commits: any[] = [], commitViews: Record<string, any> = {}, diffs: Record<string, string> = {};
   for (const r of await reposOf(base, lens.repos)) {
-    for (const c of await taskCommits(r.dir, lens.since.get(r.name))) {
+    for (const c of await lensCommits(r.dir, lens.task, lens.since.get(r.name))) {
       const n = noteFor(c.sha);
       commits.push({ repo: r.name, sha: c.sha, short: c.short, subject: c.subject, date: c.date, pushed: c.pushed, noted: !!n, missing: n ? missingWhys(n).length : 0 });
       const why = new Map((n?.changes ?? []).map((x) => [`${x.path}#${x.symbol ?? ""}`, x]));

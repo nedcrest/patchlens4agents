@@ -62,3 +62,19 @@ test("commit message: paragraphs unwrapped, lists kept, trailers apart", async (
   assert.deepEqual(m.body, ["A paragraph that git wrapped at seventy-two.", "- one\n- two"]);
   assert.deepEqual(m.trailers, ["Co-Authored-By: X <x@example.com>"]);
 });
+
+test("a lens's commits: by since, or by a branch named after the task — never just 'unpushed on main'", async () => {
+  const r = repo();
+  writeFileSync(path.join(r.dir, "a.py"), "x = 1\n");
+  const base = r.commit("base");
+  writeFileSync(path.join(r.dir, "a.py"), "x = 2\n");
+  r.commit("work on main");
+  const { lensCommits } = await import("../src/git");
+  assert.deepEqual(await lensCommits(r.dir, "OMX-37", undefined), []);                 // main, no since
+  assert.deepEqual((await lensCommits(r.dir, "OMX-37", base)).map((c) => c.subject), ["work on main"]);
+  r.g("checkout", "-qb", "OMX-37-tracking");
+  writeFileSync(path.join(r.dir, "a.py"), "x = 3\n");
+  r.commit("on the task branch");
+  assert.deepEqual((await lensCommits(r.dir, "OMX-37", undefined)).map((c) => c.subject), ["on the task branch"]);
+  assert.deepEqual(await lensCommits(r.dir, "SHOP-1", undefined), []);                  // another task's lens
+});

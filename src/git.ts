@@ -66,6 +66,20 @@ export async function taskCommits(repo: string, since?: string): Promise<CommitI
   });
 }
 
+/**
+ * The commits of a lens's task in one repository — or none, when nothing says
+ * which commits are the task's. Unpushed commits on a default branch are not
+ * a task (Omnix pushes in blocks: 70 of them showed on a read-only lens), so
+ * commits belong to the task only when the lens names where they start
+ * (`git: [{since}]`) or the branch is named after the task (`OMX-37-…`).
+ */
+export async function lensCommits(repo: string, task: string | undefined, since: string | undefined): Promise<CommitInfo[]> {
+  if (since) return taskCommits(repo, since);
+  const branch = await currentBranch(repo);
+  if (!task || !branch || taskOfBranch(branch) !== task) return [];
+  return taskCommits(repo);
+}
+
 // ─────────────────────────────── diffs ───────────────────────────────
 
 export interface Hunk { oldStart: number; oldLines: number; newStart: number; newLines: number }

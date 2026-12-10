@@ -18,7 +18,7 @@ import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
 import type { CommitView, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
 import { missingWhys, readNotes, type ReadNote } from "./commits";
-import { commitChanges, commitMessage, fileDiffText, reposOf, taskCommits } from "./git";
+import { commitChanges, commitMessage, fileDiffText, lensCommits, reposOf } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
@@ -164,7 +164,7 @@ export class LensPanel {
     this.notes = await readNotes(path.dirname(this.uri.fsPath));
     const out: ViewCommit[] = [];
     for (const r of await reposOf(this.base, lens.repos)) {
-      for (const c of await taskCommits(r.dir, lens.since.get(r.name))) {
+      for (const c of await lensCommits(r.dir, lens.task, lens.since.get(r.name))) {
         const n = this.noteFor(c.sha);
         out.push({ repo: r.name, sha: c.sha, short: c.short, subject: c.subject, date: c.date, pushed: c.pushed,
           noted: !!n, missing: n ? missingWhys(n).length : 0 });

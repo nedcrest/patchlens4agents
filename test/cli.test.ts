@@ -107,7 +107,9 @@ test("hooks: installed, they remind at commit and push, and never block", () => 
   g("add", "-A"); g("commit", "-qm", "base");
   g("checkout", "-qb", "SHOP-5-demo");
   mkdirSync(path.join(base, ".analysis/SHOP-5-demo/lens"), { recursive: true });
-  writeFileSync(path.join(base, ".analysis/SHOP-5-demo/lens/analysis.yaml"), head + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  // The lens names its task, and the branch is named after it: that is what
+  // makes the branch's commits the task's.
+  writeFileSync(path.join(base, ".analysis/SHOP-5-demo/lens/analysis.yaml"), head.replace("title: t", "task: SHOP-5\ntitle: t") + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
   writeFileSync(path.join(base, ".git/info/exclude"), ".analysis\n");
   const inst = spawnSync(process.execPath, [cli, "hooks", "install"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
   assert.equal(inst.status, 0, inst.stderr);
