@@ -287,3 +287,6 @@ details.group > summary .chip.link { margin-left: auto; }
 .c-reply { margin-top: 4px; font-size: 1.1em; color: var(--muted); }
 .c-input { width: 100%; min-height: 4.5em; margin-top: 6px; font: inherit; font-size: 1.1em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 4px; padding: 6px; }
 .st-note { margin-top: 4px; color: var(--vscode-textLink-foreground); }
+.tree-levels { display: flex; gap: 4px; padding: 0 6px 8px; }
+.tree-levels .btn { font-size: .65em; }
+.tree-levels .btn.on { color: var(--vscode-button-foreground, #fff); background: var(--vscode-button-background, #0e639c); border-color: transparent; }

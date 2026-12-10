@@ -37,13 +37,16 @@ interface State {
   messageOpen: boolean;
   /** All commits shown on the timeline, not only the last two. */
   commitsOpen: boolean;
+  /** Tree levels hidden by the toggles: files' content, files, everything below the root's folders.
+   *  They hide, they do not close: toggling back restores the tree as it was. */
+  treeNoContent: boolean; treeNoFiles: boolean; treeRootOnly: boolean;
 }
 
 const vscode = acquireVsCodeApi();
 /** Every message to the extension goes through here, typed. */
 const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false,
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false, treeNoContent: false, treeNoFiles: false, treeRootOnly: false,
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -1009,6 +1012,15 @@ function renderTree(): void {
     state.treeOnly ? "Show the whole project, untouched parts muted" : "Hide what the lens does not touch",
     () => { state.treeOnly = !state.treeOnly; save(); renderTree(); }, "quiet"));
   box.appendChild(head);
+  // Three levels to fold the tree to, as toggles (his ask): files without
+  // their content, folders without files, the root's folders only.
+  const levels = el("div", "tree-levels");
+  const lv = (label: string, title: string, key: "treeNoContent" | "treeNoFiles" | "treeRootOnly") =>
+    levels.appendChild(button(label, title, () => { state[key] = !state[key]; save(); renderTree(); }, `quiet${state[key] ? " on" : ""}`));
+  lv("Content", "Fold every file's content: the smallest element is a file (again: back as it was)", "treeNoContent");
+  lv("Files", "Hide files: folders only (again: back as it was)", "treeNoFiles");
+  lv("Root", "Only the folders at the root (again: back as it was)", "treeRootOnly");
+  box.appendChild(levels);
 
   const legend = el("div", "legend");
   (inCommitView() ? KIND_NAMES : lens.groupTitles).forEach((title, i) => {
@@ -1050,7 +1062,8 @@ function dirNode(rel: string, name: string, depth: number): HTMLElement {
   const wrap = el("div");
   const groups = byDir.get(rel);
   const key = "d:" + rel;
-  const open = isOpen(key);
+  // "Root": the root stays open, the folders in it stay closed.
+  const open = state.treeRootOnly ? depth === 0 : isOpen(key);
   const r = row(depth, groups ? "hit dir" : "muted dir");
   if (groups) r.style.setProperty("--hue", String(hueOf([...groups][0])));
   r.append(twisty(open), el("span", "ticon", "▤"), el("span", "tname", name));
@@ -1068,6 +1081,7 @@ function dirNode(rel: string, name: string, depth: number): HTMLElement {
   for (const e of entries) {
     const child = rel ? `${rel}/${e.name}` : e.name;
     if (state.treeOnly && !(e.dir ? byDir.has(child) : byFile.has(child))) continue;
+    if (!e.dir && (state.treeNoFiles || state.treeRootOnly)) continue;
     wrap.appendChild(e.dir ? dirNode(child, e.name, depth + 1) : fileNode(child, e.name, depth + 1));
   }
   return wrap;
@@ -1082,7 +1096,7 @@ function fileNode(rel: string, name: string, depth: number): HTMLElement {
   const wrap = el("div");
   const ts = byFile.get(rel) ?? [];
   const key = "f:" + rel;
-  const open = isOpen(key);
+  const open = isOpen(key) && !state.treeNoContent;
   const fileTiles = ts.filter((t) => !t.symbol);
   const sel = ts.some((t) => t.id === state.selected && !t.symbol);
   const r = row(depth, `${ts.length ? "hit" : "muted"} file${sel ? " sel" : ""}`);
