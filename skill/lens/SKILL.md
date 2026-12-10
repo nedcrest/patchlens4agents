@@ -117,6 +117,9 @@ PatchLens is a visualiser: git knows *what* changed; only you know *why*.
   changes per function / class. Write `why` for the commit and for each change
   — one sentence, what it is *for* — and `tile: <id>` when a change carries
   out an analysis tile (give that tile an `id`). A rerun keeps your whys.
+  A change's why says what *this* change is for; when several share a reason,
+  the commit's `why` carries it and each change says its own part — the tab
+  shows a why repeated in one file once, under the file.
 - **Before pushing**: `patchlens commits` until every commit is ✓. The tab's
   "Before push" view is what he reviews.
 - **Once per repository**: `patchlens hooks install` — pre-commit, post-commit

@@ -562,10 +562,12 @@ function renderCommitView(main: HTMLElement): void {
     const s = el("summary");
     s.appendChild(el("span", "g-title", file));
     s.appendChild(el("span", "count", `+${changes.reduce((n, x) => n + x.added, 0)} −${changes.reduce((n, x) => n + x.removed, 0)}`));
+    const shared = sharedWhy(changes);
+    if (shared) s.appendChild(htmlEl("span", "g-summary g-why", shared));
     d.appendChild(s);
     const body = el("div", "group-body");
     const grid = el("div", "grid");
-    changes.forEach((ch) => grid.appendChild(changeEl(ch, false)));
+    changes.forEach((ch) => grid.appendChild(changeEl(ch, false, shared)));
     body.appendChild(grid);
     d.appendChild(body);
     main.appendChild(d);
@@ -620,17 +622,32 @@ function renderPrepush(main: HTMLElement): void {
       const back = button("show in analysis", "The analysis tile this carries out", () => { state.view = "analysis"; save(); indexTouched(); render(); goTo(k); }, "chip link");
       s.appendChild(back);
     }
+    const shared = sharedWhy(changes);
+    if (shared) s.appendChild(htmlEl("span", "g-summary g-why", shared));
     d.appendChild(s);
     const body = el("div", "group-body");
     const grid = el("div", "grid");
-    changes.forEach((ch) => grid.appendChild(changeEl(ch, true)));
+    changes.forEach((ch) => grid.appendChild(changeEl(ch, true, shared)));
     body.appendChild(grid);
     d.appendChild(body);
     main.appendChild(d);
   }
 }
 
-function changeEl(ch: ViewChange, withCommit: boolean): HTMLElement {
+/**
+ * The why that several changes of a group share, said once under the group's
+ * header instead of on every tile (his ask: repeated text weighs the screen
+ * down). The most frequent non-empty why, when at least two share it.
+ */
+function sharedWhy(changes: ViewChange[]): string | undefined {
+  const count = new Map<string, number>();
+  for (const c of changes) if (c.why) count.set(c.why, (count.get(c.why) ?? 0) + 1);
+  let best: string | undefined, n = 1;
+  for (const [why, k] of count) if (k > n) { best = why; n = k; }
+  return best;
+}
+
+function changeEl(ch: ViewChange, withCommit: boolean, shared?: string): HTMLElement {
   const box = el("article", `tile change kind-${ch.kind}${state.selected === ch.id ? " sel" : ""}`);
   box.dataset.id = ch.id;
   box.style.setProperty("--hue", String(KIND_HUES[kindIndex(ch.kind)]));
@@ -642,8 +659,9 @@ function changeEl(ch: ViewChange, withCommit: boolean): HTMLElement {
   top.appendChild(el("span", `status ${ch.kind}`, `+${ch.added} −${ch.removed}`));
   box.appendChild(top);
   box.appendChild(el("div", "where", `${ch.file}${ch.symbol ? " › " + ch.symbol : ""}`));
-  if (ch.why) box.appendChild(htmlEl("p", "summary", ch.why));
-  else box.appendChild(el("p", "summary muted", "No why yet."));
+  // The group's shared why is said under its header; a tile shows only its own.
+  if (ch.why && ch.why !== shared) box.appendChild(htmlEl("p", "summary", ch.why));
+  else if (!ch.why) box.appendChild(el("p", "summary muted", "No why yet."));
   const chips = el("div", "chips");
   if (withCommit) chips.appendChild(el("span", "chip code", ch.short));
   if (ch.tile) {

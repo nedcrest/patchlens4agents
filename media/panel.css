@@ -243,3 +243,5 @@ details.group > summary .chip.link { margin-left: auto; }
 .commit-message summary { cursor: pointer; }
 .commit-message p, .commit-message ul { margin: 6px 0; max-width: 110ch; font-size: 1.15em; }
 .commit-message .trailers { font-size: .8em; color: var(--muted); margin-top: 6px; }
+/* A why shared by a group's changes, said once under its header. */
+.g-why { color: var(--vscode-foreground); font-size: 1.3em; }
