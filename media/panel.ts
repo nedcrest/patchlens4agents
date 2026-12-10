@@ -9,7 +9,8 @@
 // What is open survives reloads (the agent rewriting the file) through the
 // webview's state.
 
-import type { ViewGroup, ViewLens, ViewTile } from "../src/panel";
+import type { Touched, ViewGroup, ViewLens, ViewTile } from "../src/panel";
+import type { OutlineNode } from "../src/resolve/symbols";
 
 declare function acquireVsCodeApi(): {
   postMessage(m: unknown): void;
@@ -17,10 +18,19 @@ declare function acquireVsCodeApi(): {
   setState(s: State): void;
 };
 
-interface State { open: string[]; code: string[]; groups: Record<string, boolean>; filter: string }
+interface State {
+  open: string[]; code: string[]; groups: Record<string, boolean>; filter: string;
+  /** Tree: open folders ("d:"), files ("f:") and symbols ("s:file#a.b"). */
+  treeOpen: string[]; treeOnly: boolean; treeSeed: string; treeHidden: boolean;
+  /** The tile looked at last, marked in both views. */
+  selected: string;
+}
 
 const vscode = acquireVsCodeApi();
-const state: State = { open: [], code: [], groups: {}, filter: "", ...(vscode.getState() ?? {}) };
+const state: State = {
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "",
+  ...(vscode.getState() ?? {}),
+};
 const save = () => vscode.setState(state);
 
 const app = document.getElementById("app")!;
@@ -74,7 +84,6 @@ function iconFor(t: ViewTile): string {
 
 function render(): void {
   if (!lens) return;
-  const scroll = window.scrollY;
   app.textContent = "";
 
   const head = el("header", "head");
@@ -94,9 +103,30 @@ function render(): void {
   tools.appendChild(filter);
   tools.appendChild(button("Expand all", "Open every group and tile", () => setAll(true)));
   tools.appendChild(button("Collapse all", "Close every group, tile and code segment", () => setAll(false)));
+  tools.appendChild(button(state.treeHidden ? "Show tree" : "Hide tree", "The project tree on the left: where each tile lives",
+    () => { state.treeHidden = !state.treeHidden; save(); render(); }, "quiet"));
   tools.appendChild(button("JSON", "Open the lens file", () => vscode.postMessage({ type: "raw" }), "quiet"));
   head.appendChild(tools);
   app.appendChild(head);
+
+  const layout = el("div", `layout${state.treeHidden ? " no-tree" : ""}`);
+  const aside = el("aside", "tree");
+  aside.id = "tree";
+  const main = el("main");
+  main.id = "main";
+  layout.append(aside, main);
+  app.appendChild(layout);
+  document.documentElement.style.setProperty("--headH", `${head.offsetHeight}px`);
+  if (!state.treeHidden) renderTree();
+  renderMain();
+}
+
+function renderMain(): void {
+  if (!lens) return;
+  const main = document.getElementById("main");
+  if (!main) return render();
+  const scroll = window.scrollY;
+  main.textContent = "";
 
   if (lens.problems.length) {
     const d = el("details", "problems");
@@ -104,17 +134,17 @@ function render(): void {
     const ul = el("ul");
     lens.problems.forEach((p) => ul.appendChild(el("li", undefined, p)));
     d.appendChild(ul);
-    app.appendChild(d);
+    main.appendChild(d);
   }
 
   if (lens.extract) {
     const box = el("section", "extract");
     box.appendChild(el("div", "label", "In short"));
     box.appendChild(htmlEl("div", "md", lens.extract));
-    app.appendChild(box);
+    main.appendChild(box);
   }
 
-  lens.groups.forEach((g, i) => app.appendChild(groupEl(g, 0, HUES[i % HUES.length])));
+  lens.groups.forEach((g, i) => main.appendChild(groupEl(g, 0, HUES[i % HUES.length])));
   applyFilter();
   window.scrollTo(0, scroll);
 }
@@ -155,7 +185,7 @@ function gridEl(tiles: ViewTile[], depth: number): HTMLElement {
 
 function tileEl(t: ViewTile, depth: number): HTMLElement {
   const open = state.open.includes(t.id);
-  const box = el("article", `tile st-${t.status}${open ? " open" : ""}`);
+  const box = el("article", `tile st-${t.status}${open ? " open" : ""}${state.selected === t.id ? " sel" : ""}`);
   box.dataset.id = t.id;
   box.dataset.d = String(depth);
   box.style.setProperty("--d", String(depth));
@@ -189,7 +219,8 @@ function tileEl(t: ViewTile, depth: number): HTMLElement {
     const codeOpen = state.code.includes(t.id);
     bar.appendChild(button(codeOpen ? "Hide code" : "Code", "Show the code segment here", () => toggleCode(t.id), codeOpen ? "on" : ""));
     bar.appendChild(button("Open in editor ↗", "Open the full file in a tab beside, scrolled to this segment and highlighted",
-      () => vscode.postMessage({ type: "open", id: t.id })));
+      () => { select(t.id); vscode.postMessage({ type: "open", id: t.id }); }));
+    bar.appendChild(button("Where ⌖", "Show where this lives in the project tree", () => select(t.id, true), "quiet"));
   }
   if (bar.childNodes.length) box.appendChild(bar);
 
@@ -242,14 +273,22 @@ const stripTags = (h: string) => h.replace(/<[^>]+>/g, "");
 
 function toggleTile(id: string): void {
   toggleIn(state.open, id, !state.open.includes(id));
-  save();
-  rerenderTile(id);
+  select(id);
 }
 
 function toggleCode(id: string): void {
   toggleIn(state.code, id, !state.code.includes(id));
+  select(id);
+}
+
+/** Mark a tile as the one looked at, in the tiles and in the tree. */
+function select(id: string, scrollTree = false): void {
+  const prev = state.selected;
+  state.selected = id;
   save();
+  if (prev && prev !== id) tileNode(prev)?.classList.remove("sel");
   rerenderTile(id);
+  revealInTree(id, scrollTree);
 }
 
 function findTile(id: string, groups = lens?.groups ?? []): ViewTile | undefined {
@@ -275,7 +314,7 @@ function tileNode(id: string): HTMLElement | null {
 function rerenderTile(id: string): void {
   const t = findTile(id);
   const old = tileNode(id);
-  if (!t || !old) return render();
+  if (!t || !old) return renderMain();
   old.replaceWith(tileEl(t, Number(old.dataset.d ?? 1)));
   applyFilter();
 }
@@ -297,12 +336,14 @@ function goTo(id: string): void {
   };
   (walk(lens?.groups ?? []) ?? []).forEach((p) => toggleIn(state.open, p, true));
   if (state.filter) { state.filter = ""; }
+  state.selected = id;
   save();
-  render();
+  renderMain();
+  revealInTree(id, true);
   const node = tileNode(id);
   if (!node) return;
   for (let d = node.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
-  node.scrollIntoView({ behavior: "smooth", block: "center" });
+  node.scrollIntoView({ behavior: "instant" as ScrollBehavior, block: "center" });
   node.classList.add("flash");
   setTimeout(() => node.classList.remove("flash"), 1600);
 }
@@ -315,7 +356,7 @@ function setAll(on: boolean): void {
   state.open = on ? ids : [];
   if (!on) state.code = [];
   save();
-  render();
+  renderMain();
 }
 
 function applyFilter(): void {
@@ -332,6 +373,262 @@ function applyFilter(): void {
   });
 }
 
+// ─────────────────────────────── the tree ───────────────────────────────
+//
+// "Where is the thing I am looking at": the project as folders → files →
+// classes → methods, loaded one folder / file at a time. What the lens touches
+// is coloured with its group's hue; the rest is muted. A click on a touched
+// element shows its tile on the right; on anything else, opens the code.
+
+interface Entry { name: string; dir: boolean }
+
+const dirs = new Map<string, Entry[]>();
+const outlines = new Map<string, OutlineNode[]>();
+const asked = new Set<string>();
+let byFile = new Map<string, Touched[]>();
+/** Folder → top-level groups touching something inside it. */
+let byDir = new Map<string, Set<number>>();
+
+const hueOf = (group: number) => HUES[group % HUES.length];
+const parentDirs = (file: string): string[] => {
+  const parts = file.split("/");
+  return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/")).concat([""]);
+};
+
+function indexTouched(): void {
+  byFile = new Map();
+  byDir = new Map();
+  for (const t of lens?.touched ?? []) {
+    if (!byFile.has(t.file)) byFile.set(t.file, []);
+    byFile.get(t.file)!.push(t);
+    for (const d of parentDirs(t.file)) {
+      if (!byDir.has(d)) byDir.set(d, new Set());
+      byDir.get(d)!.add(t.group);
+    }
+  }
+  // First look at this lens: open the way to everything it touches.
+  if (lens && state.treeSeed !== lens.file) {
+    state.treeSeed = lens.file;
+    state.treeOpen = [];
+    for (const d of byDir.keys()) state.treeOpen.push("d:" + d);
+    for (const f of byFile.keys()) state.treeOpen.push("f:" + f);
+    save();
+  }
+}
+
+const isOpen = (key: string) => state.treeOpen.includes(key);
+
+function toggleOpen(key: string): void {
+  toggleIn(state.treeOpen, key, !isOpen(key));
+  save();
+  renderTree();
+}
+
+/** A tile's symbol and an outline path name the same thing if they are equal,
+ *  or the outline adds outer names (a module, a companion object). */
+function sameSymbol(tileSymbol: string, dotted: string): boolean {
+  const a = tileSymbol.replace(/["'`]/g, "");
+  return a === dotted || dotted.endsWith("." + a);
+}
+
+function renderTree(): void {
+  const box = document.getElementById("tree");
+  if (!box || !lens) return;
+  const scroll = box.scrollTop;
+  box.textContent = "";
+
+  const head = el("div", "tree-head");
+  head.appendChild(el("span", "label", "Where it lives"));
+  head.appendChild(button(state.treeOnly ? "Everything" : "Only touched",
+    state.treeOnly ? "Show the whole project, untouched parts muted" : "Hide what the lens does not touch",
+    () => { state.treeOnly = !state.treeOnly; save(); renderTree(); }, "quiet"));
+  box.appendChild(head);
+
+  const legend = el("div", "legend");
+  lens.groupTitles.forEach((title, i) => {
+    const row = el("div", "legend-row");
+    const dot = el("span", "dot");
+    dot.style.setProperty("--h", String(hueOf(i)));
+    row.append(dot, el("span", undefined, title.replace(/^\d+\s*·\s*/, "")));
+    legend.appendChild(row);
+  });
+  box.appendChild(legend);
+
+  const rootKey = "d:";
+  if (!isOpen(rootKey) && !state.treeOpen.length) state.treeOpen.push(rootKey);
+  box.appendChild(dirNode("", lens.baseName, 0));
+  box.scrollTop = scroll;
+}
+
+function row(depth: number, cls: string): HTMLElement {
+  const r = el("div", `trow ${cls}`);
+  r.style.paddingLeft = `${depth * 13 + 4}px`;
+  return r;
+}
+
+function dots(groups: Iterable<number>): HTMLElement {
+  const box = el("span", "dots");
+  for (const g of groups) {
+    const d = el("span", "dot");
+    d.style.setProperty("--h", String(hueOf(g)));
+    box.appendChild(d);
+  }
+  return box;
+}
+
+function twisty(open: boolean, has = true): HTMLElement {
+  return el("span", "twisty", has ? (open ? "▾" : "▸") : "");
+}
+
+function dirNode(rel: string, name: string, depth: number): HTMLElement {
+  const wrap = el("div");
+  const groups = byDir.get(rel);
+  const key = "d:" + rel;
+  const open = isOpen(key);
+  const r = row(depth, groups ? "hit dir" : "muted dir");
+  if (groups) r.style.setProperty("--hue", String(hueOf([...groups][0])));
+  r.append(twisty(open), el("span", "ticon", "▤"), el("span", "tname", name));
+  if (groups) r.appendChild(dots(groups));
+  r.addEventListener("click", () => toggleOpen(key));
+  wrap.appendChild(r);
+  if (!open) return wrap;
+
+  const entries = dirs.get(rel);
+  if (!entries) {
+    if (!asked.has(key)) { asked.add(key); vscode.postMessage({ type: "list", path: rel }); }
+    wrap.appendChild(row(depth + 1, "muted pending").appendChild(el("span", undefined, "…")).parentElement!);
+    return wrap;
+  }
+  for (const e of entries) {
+    const child = rel ? `${rel}/${e.name}` : e.name;
+    if (state.treeOnly && !(e.dir ? byDir.has(child) : byFile.has(child))) continue;
+    wrap.appendChild(e.dir ? dirNode(child, e.name, depth + 1) : fileNode(child, e.name, depth + 1));
+  }
+  return wrap;
+}
+
+function langBadge(name: string): string {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  return ({ py: "Py", sql: "SQL", kt: "Kt", kts: "Kt", yml: "Y", yaml: "Y", md: "M↓", toml: "T", json: "{}", ts: "TS", js: "JS", tf: "TF" } as Record<string, string>)[ext] ?? "·";
+}
+
+function fileNode(rel: string, name: string, depth: number): HTMLElement {
+  const wrap = el("div");
+  const ts = byFile.get(rel) ?? [];
+  const key = "f:" + rel;
+  const open = isOpen(key);
+  const fileTiles = ts.filter((t) => !t.symbol);
+  const sel = ts.some((t) => t.id === state.selected && !t.symbol);
+  const r = row(depth, `${ts.length ? "hit" : "muted"} file${sel ? " sel" : ""}`);
+  if (ts.length) r.style.setProperty("--hue", String(hueOf(ts[0].group)));
+  r.dataset.key = key;
+  const tw = twisty(open);
+  tw.addEventListener("click", (e) => { e.stopPropagation(); toggleOpen(key); });
+  r.append(tw, el("span", "ticon lang", langBadge(name)), el("span", "tname", name));
+  if (ts.length) r.appendChild(dots(new Set(ts.map((t) => t.group))));
+  r.appendChild(openButton(rel));
+  // A file the lens names as a whole goes to its tile; otherwise it unfolds.
+  r.addEventListener("click", () => (fileTiles.length ? cycle(fileTiles) : toggleOpen(key)));
+  wrap.appendChild(r);
+  if (!open) return wrap;
+
+  const nodes = outlines.get(rel);
+  if (!nodes) {
+    if (!asked.has(key)) { asked.add(key); vscode.postMessage({ type: "outline", path: rel }); }
+    const p = row(depth + 1, "muted pending");
+    p.appendChild(el("span", undefined, "reading…"));
+    wrap.appendChild(p);
+    return wrap;
+  }
+  if (!nodes.length) {
+    const p = row(depth + 1, "muted pending");
+    p.appendChild(el("span", undefined, "no outline"));
+    wrap.appendChild(p);
+  }
+  for (const n of nodes) {
+    const s = symNode(rel, n, [], depth + 1, ts);
+    if (s) wrap.appendChild(s);
+  }
+  return wrap;
+}
+
+const KIND_ICON: Record<string, string> = { class: "C", function: "ƒ", method: "m", constant: "K", cte: "CTE", macro: "{%", item: "•", block: "□" };
+
+function symNode(file: string, n: OutlineNode, parents: string[], depth: number, ts: Touched[]): HTMLElement | null {
+  const dotted = [...parents, n.name].join(".");
+  const hits = ts.filter((t) => t.symbol && sameSymbol(t.symbol, dotted));
+  const below = (x: OutlineNode, path: string[]): boolean =>
+    x.children.some((c) => ts.some((t) => t.symbol && sameSymbol(t.symbol, [...path, c.name].join("."))) || below(c, [...path, c.name]));
+  const inner = below(n, [...parents, n.name]);
+  if (state.treeOnly && !hits.length && !inner) return null;
+  // Constants and plain values crowd a file (colour codes, loggers); show
+  // them only when the lens names them.
+  if ((n.kind === "constant" || n.kind === "item") && !hits.length && !inner) return null;
+
+  const wrap = el("div");
+  const key = `s:${file}#${dotted}`;
+  const has = n.children.length > 0;
+  // On the way to a touched element: open unless the user closed it ("c:").
+  const toggleKey = inner ? "c:" + key : key;
+  const open = inner ? !isOpen(toggleKey) : isOpen(key);
+  const sel = hits.some((t) => t.id === state.selected);
+  const r = row(depth, `${hits.length ? "hit" : inner ? "path" : "muted"} sym${sel ? " sel" : ""}`);
+  const groups = new Set(hits.map((t) => t.group));
+  if (hits.length) r.style.setProperty("--hue", String(hueOf(hits[0].group)));
+  r.dataset.key = key;
+  const tw = twisty(open, has);
+  if (has) tw.addEventListener("click", (e) => { e.stopPropagation(); toggleOpen(toggleKey); });
+  r.append(tw, el("span", `ticon k-${n.kind}`, KIND_ICON[n.kind] ?? "·"), el("span", "tname", n.name));
+  if (hits.length) {
+    r.appendChild(dots(groups));
+    if (hits.some((t) => t.status === "proposed")) r.appendChild(el("span", "tstatus", "proposed"));
+  }
+  r.appendChild(openButton(file, n));
+  r.title = hits.length ? hits.map((t) => t.title).join(" · ") : `${n.kind} · lines ${n.start + 1}–${n.end + 1}`;
+  r.addEventListener("click", () => {
+    if (hits.length) cycle(hits);
+    else vscode.postMessage({ type: "openAt", path: file, line: n.start, end: n.end });
+  });
+  wrap.appendChild(r);
+  if (open) {
+    for (const c of n.children) {
+      const s = symNode(file, c, [...parents, n.name], depth + 1, ts);
+      if (s) wrap.appendChild(s);
+    }
+  }
+  return wrap;
+}
+
+function openButton(file: string, n?: OutlineNode): HTMLElement {
+  const b = el("span", "topen", "↗");
+  b.title = "Open in the editor";
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    vscode.postMessage({ type: "openAt", path: file, line: n?.start, end: n?.end });
+  });
+  return b;
+}
+
+/** Several tiles on one element: each click shows the next. */
+function cycle(hits: Touched[]): void {
+  const i = hits.findIndex((t) => t.id === state.selected);
+  goTo(hits[(i + 1) % hits.length].id);
+}
+
+/** Open the tree down to a tile and mark it. */
+function revealInTree(id: string, scroll: boolean): void {
+  const t = lens?.touched.find((x) => x.id === id);
+  if (!t || state.treeHidden) return;
+  for (const d of parentDirs(t.file)) toggleIn(state.treeOpen, "d:" + d, true);
+  toggleIn(state.treeOpen, "f:" + t.file, true);
+  save();
+  renderTree();
+  if (!scroll) return;
+  const target = document.querySelector<HTMLElement>("#tree .trow.sel")
+    ?? document.querySelector<HTMLElement>(`#tree .trow[data-key="${CSS.escape("f:" + t.file)}"]`);
+  target?.scrollIntoView({ block: "nearest" });
+}
+
 // ─────────────────────────────── messages ───────────────────────────────
 
 window.addEventListener("message", (e: MessageEvent) => {
@@ -340,7 +637,16 @@ window.addEventListener("message", (e: MessageEvent) => {
     case "lens":
       lens = m.lens as ViewLens;
       codeCache.clear();
+      indexTouched();
       render();
+      break;
+    case "list":
+      dirs.set(String(m.path ?? ""), m.entries as Entry[]);
+      renderTree();
+      break;
+    case "outline":
+      outlines.set(String(m.path), m.nodes as OutlineNode[]);
+      renderTree();
       break;
     case "code":
       codeCache.set((m as unknown as CodeMsg).id, m as unknown as CodeMsg);
@@ -348,7 +654,7 @@ window.addEventListener("message", (e: MessageEvent) => {
       break;
     case "recolour":
       codeCache.clear();
-      render();
+      renderMain();
       break;
     case "error":
       app.textContent = "";

@@ -100,7 +100,7 @@ const dbtIndex = new Map<string, Promise<Map<string, string>>>();
 
 /** A dbt model / seed / snapshot / macro file by its name. Models win over
  *  anything else with the same name. Built once per base, on first use. */
-async function dbtFile(base: string, name: string): Promise<string | undefined> {
+export async function dbtFile(base: string, name: string): Promise<string | undefined> {
   let idx = dbtIndex.get(base);
   if (!idx) dbtIndex.set(base, (idx = buildDbtIndex(base)));
   return (await idx).get(name);

@@ -13,7 +13,8 @@ import { diffLines } from "diff";
 import * as vscode from "vscode";
 import { parseLens, type Group, type Lens, type Tile } from "./lens";
 import { escapeHtml, highlight } from "./highlight";
-import { locate, type Located } from "./resolve/locate";
+import { dbtFile, locate, type Located } from "./resolve/locate";
+import { fileOutline, listDir } from "./tree";
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
 
@@ -26,9 +27,16 @@ export interface ViewTile {
   tags: string[]; tiles: ViewTile[];
 }
 export interface ViewGroup { id: string; title: string; summary?: string; open: boolean; groups: ViewGroup[]; tiles: ViewTile[] }
+/** A tile placed in the tree: which file (relative to base), which symbol,
+ *  and the index of its top-level group (the group's colour). */
+export interface Touched { id: string; file: string; symbol?: string; group: number; status: string; title: string }
 export interface ViewLens {
   title: string; task?: string; created?: string; agent?: string; repos: string[];
   extract?: string; groups: ViewGroup[]; problems: string[]; file: string; tileCount: number;
+  /** Folder the tree starts at, shown as its root. */
+  baseName: string;
+  touched: Touched[];
+  groupTitles: string[];
 }
 
 export class LensPanel {
@@ -111,7 +119,9 @@ export class LensPanel {
       return;
     }
     this.panel.title = this.lens.task ? `${this.lens.task} · lens` : `Lens · ${this.lens.title}`;
-    this.post({ type: "lens", lens: this.view(this.lens) });
+    const view = this.view(this.lens);
+    view.touched = await this.touched(this.lens);
+    this.post({ type: "lens", lens: view });
   }
 
   private view(lens: Lens): ViewLens {
@@ -137,12 +147,43 @@ export class LensPanel {
       extract: lens.extract ? md.render(lens.extract) : undefined,
       groups: lens.groups.map(group), problems: lens.problems,
       file: this.uri.fsPath, tileCount: lens.byId.size,
+      baseName: path.basename(this.base), touched: [], groupTitles: lens.groups.map((g) => g.title),
     };
   }
 
-  private async onMessage(m: { type: string; id?: string; to?: string }): Promise<void> {
+  /** Every tile that names code, with its file and its top-level group. */
+  private async touched(lens: Lens): Promise<Touched[]> {
+    const out: Touched[] = [];
+    const visit = async (t: Tile, group: number) => {
+      let file = t.path;
+      if (!file && t.dbt) {
+        const abs = await dbtFile(this.base, t.dbt);
+        if (abs) file = path.relative(this.base, abs);
+      }
+      if (file) out.push({ id: t.id, file: file.split(path.sep).join("/"), symbol: t.symbol, group, status: t.status, title: t.title });
+      for (const c of t.tiles) await visit(c, group);
+    };
+    const walk = async (g: Group, top: number) => {
+      for (const t of g.tiles) await visit(t, top);
+      for (const c of g.groups) await walk(c, top);
+    };
+    for (let i = 0; i < lens.groups.length; i++) await walk(lens.groups[i], i);
+    return out;
+  }
+
+  private async onMessage(m: { type: string; id?: string; path?: string; line?: number; end?: number }): Promise<void> {
     switch (m.type) {
       case "ready": return this.load();
+      case "list": {
+        this.post({ type: "list", path: m.path, entries: await listDir(this.base, m.path ?? "") });
+        return;
+      }
+      case "outline": {
+        const r = await fileOutline(this.base, m.path!);
+        this.post({ type: "outline", path: m.path, nodes: r.nodes, via: r.via });
+        return;
+      }
+      case "openAt": return this.openAt(m.path!, m.line, m.end);
       case "code": return this.sendCode(m.id!);
       case "open": return this.openInEditor(m.id!);
       case "raw": {
@@ -201,6 +242,18 @@ export class LensPanel {
     editor.revealRange(range, range.end.line - range.start.line < 40 ? vscode.TextEditorRevealType.InCenter : vscode.TextEditorRevealType.AtTop);
     editor.setDecorations(this.highlightDeco, [range]);
     if (at.problem) void vscode.window.showWarningMessage(`PatchLens: ${at.problem}`);
+  }
+
+  /** Open a file from the tree, at a symbol's lines when given. */
+  private async openAt(rel: string, line?: number, end?: number): Promise<void> {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(this.base, rel)));
+    const editor = await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+    if (line === undefined) return;
+    const last = Math.min(end ?? line, doc.lineCount - 1);
+    const range = new vscode.Range(line, 0, last, doc.lineAt(last).text.length);
+    editor.selection = new vscode.Selection(range.start, range.start);
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+    editor.setDecorations(this.highlightDeco, [range]);
   }
 
   private html(): string {

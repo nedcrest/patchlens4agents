@@ -148,3 +148,50 @@ details.group > summary { border-left: 4px solid var(--tone); background: color-
 .diff .sign { display: inline-block; width: 2em; text-align: center; color: var(--muted); user-select: none; }
 .diff .add { background: var(--vscode-diffEditor-insertedLineBackground, rgba(80, 160, 80, .18)); }
 .diff .del { background: var(--vscode-diffEditor-removedLineBackground, rgba(200, 80, 80, .18)); }
+
+/* ─── layout: the tree on the left, tiles on the right ─── */
+.head { margin-bottom: 0; }
+.layout { display: grid; grid-template-columns: minmax(240px, 330px) minmax(0, 1fr); gap: 18px; align-items: start; padding-top: 14px; }
+.layout.no-tree { grid-template-columns: minmax(0, 1fr); }
+.layout.no-tree .tree { display: none; }
+@media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } .tree { position: static !important; max-height: 40vh !important; } }
+
+.tree {
+  position: sticky; top: calc(var(--headH, 120px) + 8px);
+  max-height: calc(100vh - var(--headH, 120px) - 16px); overflow: auto;
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 4px 10px;
+  background: var(--vscode-sideBar-background, var(--card));
+  font: var(--vscode-font-size, 13px)/1.4 var(--vscode-font-family, sans-serif);
+}
+.tree-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
+.tree-head .label { margin: 0; }
+.legend { padding: 0 8px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: .85em; }
+.legend-row { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+
+.trow { display: flex; align-items: center; gap: 5px; padding-top: 1px; padding-bottom: 1px; padding-right: 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.trow:hover { background: var(--vscode-list-hoverBackground); }
+.trow.muted { opacity: .55; }
+.trow.muted:hover { opacity: .9; }
+.trow.path .tname { font-weight: 500; }
+.trow.hit { background: hsl(var(--hue, 210) 62% 58% / .13); }
+.trow.hit .tname { color: hsl(var(--hue, 210) 75% 68%); font-weight: 600; }
+body.vscode-light .trow.hit .tname { color: hsl(var(--hue, 210) 70% 36%); }
+.trow.sel { background: hsl(var(--hue, 210) 62% 58% / .32); outline: 1px solid hsl(var(--hue, 210) 62% 58%); }
+.trow.pending { cursor: default; font-style: italic; }
+.twisty { width: 1em; flex: 0 0 auto; color: var(--muted); text-align: center; }
+.ticon { flex: 0 0 auto; min-width: 1.6em; text-align: center; font: 600 .72em var(--mono); color: var(--muted); }
+.ticon.lang { border: 1px solid var(--line); border-radius: 3px; padding: 0 2px; }
+.ticon.k-class { color: var(--vscode-symbolIcon-classForeground, #ee9d28); }
+.ticon.k-method, .ticon.k-function { color: var(--vscode-symbolIcon-methodForeground, #b180d7); }
+.ticon.k-constant { color: var(--vscode-symbolIcon-constantForeground, #4fc1ff); }
+.ticon.k-cte, .ticon.k-macro { color: var(--vscode-symbolIcon-moduleForeground, #75beff); }
+.tname { overflow: hidden; text-overflow: ellipsis; }
+.dots { display: inline-flex; gap: 3px; margin-left: 2px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: hsl(var(--h, 210) 62% 60%); }
+.tstatus { font-size: .7em; color: var(--proposed); border: 1px dashed var(--proposed); border-radius: 6px; padding: 0 4px; }
+.topen { margin-left: auto; padding-left: 8px; color: var(--muted); visibility: hidden; }
+.trow:hover .topen { visibility: visible; }
+.topen:hover { color: var(--vscode-textLink-foreground); }
+
+/* The tile looked at last, matching its row in the tree. */
+.tile.sel { box-shadow: 0 0 0 2px hsl(var(--hue, 210) 62% 58%); }
