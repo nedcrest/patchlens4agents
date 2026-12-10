@@ -9,7 +9,7 @@
 // What is open survives reloads (the agent rewriting the file) through the
 // webview's state.
 
-import type { Touched, ViewGroup, ViewLens, ViewTile } from "../src/panel";
+import type { CodeReply, Entry, ToHost, ToTab, Touched, ViewGroup, ViewLens, ViewTile } from "../src/messages";
 import type { OutlineNode } from "../src/resolve/symbols";
 
 declare function acquireVsCodeApi(): {
@@ -31,6 +31,8 @@ interface State {
 }
 
 const vscode = acquireVsCodeApi();
+/** Every message to the extension goes through here, typed. */
+const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
   open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5,
   ...(vscode.getState() ?? {}),
@@ -40,13 +42,12 @@ const save = () => vscode.setState(state);
 const app = document.getElementById("app")!;
 let lens: ViewLens | undefined;
 /** Fetched code by tile id; cleared when the lens reloads. */
-const codeCache = new Map<string, CodeMsg>();
+const codeCache = new Map<string, CodeReply>();
 /** Code asked for and not answered yet: one request per tile, however often it redraws. */
 const codePending = new Set<string>();
 /** The host's number for the lens on screen; replies for another one are dropped. */
 let gen = 0;
 
-interface CodeMsg { type: "code"; id: string; html?: string; lines?: string; cut?: number; via?: string; problem?: string }
 
 // ─────────────────────────────── helpers ───────────────────────────────
 
@@ -153,7 +154,7 @@ function render(): void {
     () => { state.treeHidden = !state.treeHidden; save(); render(); }, "quiet"));
   // Named after the file it opens: agents write YAML, JSON still works.
   const format = /\.ya?ml$/i.test(lens.file) ? "YAML" : "JSON";
-  tools.appendChild(button(format, `Open the lens file (${format})`, () => vscode.postMessage({ type: "raw" }), "quiet"));
+  tools.appendChild(button(format, `Open the lens file (${format})`, () => send({ type: "raw" }), "quiet"));
   head.appendChild(tools);
   app.appendChild(head);
 
@@ -272,7 +273,7 @@ function tileEl(t: ViewTile, depth: number): HTMLElement {
     const codeOpen = state.code.includes(t.id);
     bar.appendChild(button(codeOpen ? "Hide code" : "Code", "Show the code segment here", () => toggleCode(t.id), codeOpen ? "on" : ""));
     bar.appendChild(button("Open in editor ↗", "Open the full file in a tab beside, scrolled to this segment and highlighted",
-      () => { select(t.id); vscode.postMessage({ type: "open", id: t.id }); }));
+      () => { select(t.id); send({ type: "open", id: t.id }); }));
     bar.appendChild(button("Where ⌖", "Show where this lives in the project tree", () => select(t.id, true), "quiet"));
   }
   if (bar.childNodes.length) box.appendChild(bar);
@@ -309,7 +310,7 @@ function codeEl(id: string): HTMLElement {
     box.appendChild(el("div", "pending", "Finding the code…"));
     if (!codePending.has(id)) {
       codePending.add(id);
-      vscode.postMessage({ type: "code", id, gen });
+      send({ type: "code", id, gen });
     }
     return box;
   }
@@ -448,7 +449,6 @@ function applyFilter(): void {
 // is coloured with its group's hue; the rest is muted. A click on a touched
 // element shows its tile on the right; on anything else, opens the code.
 
-interface Entry { name: string; dir: boolean }
 
 const dirs = new Map<string, Entry[]>();
 const outlines = new Map<string, OutlineNode[]>();
@@ -566,7 +566,7 @@ function dirNode(rel: string, name: string, depth: number): HTMLElement {
 
   const entries = dirs.get(rel);
   if (!entries) {
-    if (!asked.has(key)) { asked.add(key); vscode.postMessage({ type: "list", path: rel, gen }); }
+    if (!asked.has(key)) { asked.add(key); send({ type: "list", path: rel, gen }); }
     wrap.appendChild(row(depth + 1, "muted pending").appendChild(el("span", undefined, "…")).parentElement!);
     return wrap;
   }
@@ -605,7 +605,7 @@ function fileNode(rel: string, name: string, depth: number): HTMLElement {
 
   const nodes = outlines.get(rel);
   if (!nodes) {
-    if (!asked.has(key)) { asked.add(key); vscode.postMessage({ type: "outline", path: rel, gen }); }
+    if (!asked.has(key)) { asked.add(key); send({ type: "outline", path: rel, gen }); }
     const p = row(depth + 1, "muted pending");
     p.appendChild(el("span", undefined, "reading…"));
     wrap.appendChild(p);
@@ -658,7 +658,7 @@ function symNode(file: string, n: OutlineNode, parents: string[], depth: number,
   r.title = hits.length ? hits.map((t) => t.title).join(" · ") : `${n.kind} · lines ${n.start + 1}–${n.end + 1}`;
   r.addEventListener("click", () => {
     if (hits.length) cycle(hits);
-    else vscode.postMessage({ type: "openAt", path: file, line: n.start, end: n.end });
+    else send({ type: "openAt", path: file, line: n.start, end: n.end });
   });
   wrap.appendChild(r);
   if (open) {
@@ -675,7 +675,7 @@ function openButton(file: string, n?: OutlineNode): HTMLElement {
   b.title = "Open in the editor";
   b.addEventListener("click", (e) => {
     e.stopPropagation();
-    vscode.postMessage({ type: "openAt", path: file, line: n?.start, end: n?.end });
+    send({ type: "openAt", path: file, line: n?.start, end: n?.end });
   });
   return b;
 }
@@ -716,12 +716,12 @@ function forgetGone(): void {
 
 // ─────────────────────────────── messages ───────────────────────────────
 
-window.addEventListener("message", (e: MessageEvent) => {
-  const m = e.data as { type: string } & Record<string, unknown>;
+window.addEventListener("message", (e: MessageEvent<ToTab>) => {
+  const m = e.data;
   switch (m.type) {
     case "lens":
-      lens = m.lens as ViewLens;
-      gen = Number(m.gen ?? 0);
+      lens = m.lens;
+      gen = m.gen;
       // A new version of the lens: files may have changed on disk too.
       codeCache.clear();
       codePending.clear();
@@ -734,22 +734,20 @@ window.addEventListener("message", (e: MessageEvent) => {
       break;
     case "list":
       if (m.gen !== gen) break;
-      dirs.set(String(m.path ?? ""), m.entries as Entry[]);
+      dirs.set(m.path, m.entries);
       renderTree();
       break;
     case "outline":
       if (m.gen !== gen) break;
-      outlines.set(String(m.path), m.nodes as OutlineNode[]);
+      outlines.set(m.path, m.nodes);
       renderTree();
       break;
-    case "code": {
-      const c = m as unknown as CodeMsg & { gen?: number };
-      if (c.gen !== gen) break;
-      codePending.delete(c.id);
-      codeCache.set(c.id, c);
-      if (lens) rerenderTile(c.id);
+    case "code":
+      if (m.gen !== gen) break;
+      codePending.delete(m.id);
+      codeCache.set(m.id, m);
+      if (lens) rerenderTile(m.id);
       break;
-    }
     case "recolour":
       // New colours: everything fetched so far is in the old ones.
       gen += 0.5;   // replies already on their way are now stale
@@ -761,9 +759,9 @@ window.addEventListener("message", (e: MessageEvent) => {
       // Nothing may draw the old lens over the error now.
       lens = undefined;
       app.textContent = "";
-      app.appendChild(el("p", "warn big", String(m.message)));
+      app.appendChild(el("p", "warn big", m.message));
       break;
   }
 });
 
-vscode.postMessage({ type: "ready" });
+send({ type: "ready" });

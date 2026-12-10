@@ -16,30 +16,10 @@ import { escapeHtml, highlight } from "./highlight";
 import { dbtFile } from "./resolve/dbt";
 import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
+import type { ToHost, ToTab, Touched, ViewGroup, ViewLens, ViewTile } from "./messages";
 import { inside } from "./resolve/paths";
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
-
-/** What the tab draws. Markdown is already HTML; nothing here is code yet. */
-export interface ViewTile {
-  id: string; title: string; summary: string; details?: string;
-  where?: string; status: string; hasCode: boolean;
-  change?: { why?: string; diff: string };
-  links: { to: string; label?: string; title: string }[];
-  tags: string[]; tiles: ViewTile[];
-}
-export interface ViewGroup { id: string; title: string; summary?: string; open: boolean; groups: ViewGroup[]; tiles: ViewTile[] }
-/** A tile placed in the tree: which file (relative to base), which symbol,
- *  and the index of its top-level group (the group's colour). */
-export interface Touched { id: string; file: string; symbol?: string; group: number; status: string; title: string }
-export interface ViewLens {
-  title: string; task?: string; created?: string; agent?: string; repos: string[];
-  extract?: string; groups: ViewGroup[]; problems: string[]; file: string; tileCount: number;
-  /** Folder the tree starts at, shown as its root. */
-  baseName: string;
-  touched: Touched[];
-  groupTitles: string[];
-}
 
 export class LensPanel {
   private static open = new Map<string, LensPanel>();
@@ -114,7 +94,7 @@ export class LensPanel {
     this.disposables.forEach((d) => d.dispose());
   }
 
-  private post(m: unknown): void {
+  private post(m: ToTab): void {
     void this.panel.webview.postMessage(m);
   }
 
@@ -192,7 +172,7 @@ export class LensPanel {
     return out;
   }
 
-  private async onMessage(m: { type: string; id?: string; path?: string; line?: number; end?: number; gen?: number }): Promise<void> {
+  private async onMessage(m: ToHost): Promise<void> {
     try {
       await this.handle(m);
     } catch (e) {
@@ -200,21 +180,21 @@ export class LensPanel {
     }
   }
 
-  private async handle(m: { type: string; id?: string; path?: string; line?: number; end?: number; gen?: number }): Promise<void> {
+  private async handle(m: ToHost): Promise<void> {
     switch (m.type) {
       case "ready": return this.load();
       case "list": {
-        this.post({ type: "list", gen: m.gen, path: m.path, entries: await listDir(this.base, m.path ?? "") });
+        this.post({ type: "list", gen: m.gen, path: m.path, entries: await listDir(this.base, m.path) });
         return;
       }
       case "outline": {
-        const r = await fileOutline(this.base, m.path!);
+        const r = await fileOutline(this.base, m.path);
         this.post({ type: "outline", gen: m.gen, path: m.path, nodes: r.nodes, via: r.via });
         return;
       }
-      case "openAt": return this.openAt(m.path!, m.line, m.end);
-      case "code": return this.sendCode(m.id!, m.gen);
-      case "open": return this.openInEditor(m.id!);
+      case "openAt": return this.openAt(m.path, m.line, m.end);
+      case "code": return this.sendCode(m.id, m.gen);
+      case "open": return this.openInEditor(m.id);
       case "raw": {
         await vscode.window.showTextDocument(this.uri, { viewColumn: vscode.ViewColumn.Beside });
         return;
@@ -229,7 +209,7 @@ export class LensPanel {
     return "doc" in at ? { tile, at } : at;
   }
 
-  private async sendCode(id: string, gen?: number): Promise<void> {
+  private async sendCode(id: string, gen: number): Promise<void> {
     const r = await this.resolve(id);
     if (!("at" in r)) {
       this.post({ type: "code", gen, id, problem: r.problem });

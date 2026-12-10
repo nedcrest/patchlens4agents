@@ -5,11 +5,11 @@
 
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
+import type { Entry } from "./messages";
 import { inside } from "./resolve/paths";
 import { isTree, serverSymbols } from "./resolve/server";
 import { langOf, outline, type OutlineNode } from "./resolve/symbols";
 
-export interface Entry { name: string; dir: boolean }
 
 /** Folders nobody reads code in. Hidden folders are skipped as well. */
 const SKIP = new Set(["node_modules", "__pycache__", "dist", "build", "target", "dbt_packages", "venv", "logs", "site-packages"]);
