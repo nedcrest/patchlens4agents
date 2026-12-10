@@ -4,8 +4,8 @@
 // them — the base folder may be ~/src with every repository in it.
 
 import * as fs from "node:fs/promises";
-import * as path from "node:path";
 import * as vscode from "vscode";
+import { inside } from "./resolve/paths";
 import { langOf, outline, type OutlineNode } from "./resolve/symbols";
 
 export interface Entry { name: string; dir: boolean }
@@ -14,8 +14,8 @@ export interface Entry { name: string; dir: boolean }
 const SKIP = new Set(["node_modules", "__pycache__", "dist", "build", "target", "dbt_packages", "venv", "logs", "site-packages"]);
 
 export async function listDir(base: string, rel: string): Promise<Entry[]> {
-  const abs = path.join(base, rel);
-  if (!inside(base, abs)) return [];
+  const abs = inside(base, rel);
+  if (!abs) return [];
   let entries: import("node:fs").Dirent[];
   try { entries = await fs.readdir(abs, { withFileTypes: true }); } catch { return []; }
   return entries
@@ -29,8 +29,8 @@ const LSP_WAIT_MS = 2500;
 
 /** The language server's outline when it has one, our own parsing otherwise. */
 export async function fileOutline(base: string, rel: string): Promise<{ nodes: OutlineNode[]; via: string }> {
-  const abs = path.join(base, rel);
-  if (!inside(base, abs)) return { nodes: [], via: "none" };
+  const abs = inside(base, rel);
+  if (!abs) return { nodes: [], via: "none" };
   const uri = vscode.Uri.file(abs);
   try {
     const ask = vscode.commands.executeCommand<(vscode.DocumentSymbol | vscode.SymbolInformation)[]>(
@@ -68,7 +68,3 @@ function fromLsp(s: vscode.DocumentSymbol, parent: vscode.DocumentSymbol | undef
 /** Module-level variables crowd a tree; keep constants (UPPER_CASE) only. */
 const keep = (n: OutlineNode) => n.kind !== "item" || /^[A-Z][A-Z0-9_]*$/.test(n.name);
 
-function inside(base: string, abs: string): boolean {
-  const r = path.relative(base, abs);
-  return !r.startsWith("..") && !path.isAbsolute(r);
-}

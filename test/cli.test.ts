@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { buildSync } from "esbuild";
@@ -64,4 +64,31 @@ test("where and init: a new task folder, then the existing one", () => {
   assert.equal(run("where", "SHOP-9", "--root", root).stdout.trim(), path.join(root, "SHOP-9-demo/lens"));
   assert.equal(run("check", path.join(root, "SHOP-9-demo")).status, 0);
   assert.equal(run("init", "SHOP-9", "demo", "--root", root).status, 1);   // never overwrites
+});
+
+test("paths outside the base are refused; a symlinked .analysis keeps its logical base", () => {
+  const lens = layout(head + "      - { title: a, summary: s, path: ../../../../../../etc/passwd, range: '1-1' }\n");
+  const r = run("check", lens);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /outside .* paths start at the folder holding \.analysis/);
+  assert.doesNotMatch(r.stdout, /root:/);
+
+  // .analysis as a symlink into a notes folder elsewhere, as in his setup.
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-link-"));
+  const notes = mkdtempSync(path.join(tmpdir(), "patchlens-notes-"));
+  mkdirSync(path.join(base, "repo"));
+  writeFileSync(path.join(base, "repo/x.py"), "def f():\n    pass\n");
+  mkdirSync(path.join(notes, "T-3-x/lens"), { recursive: true });
+  writeFileSync(path.join(notes, "T-3-x/lens/analysis.yaml"), head + "      - { title: f, summary: s, path: repo/x.py, symbol: f }\n");
+  symlinkSync(notes, path.join(base, ".analysis"));
+  const viaLink = spawnSync(process.execPath, [cli, "check"], { cwd: path.join(base, ".analysis/T-3-x"), env: { ...process.env, PWD: path.join(base, ".analysis/T-3-x") }, encoding: "utf8" });
+  assert.equal(viaLink.status, 0, viaLink.stdout);
+});
+
+test("where ignores a stray file named like the task", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-stray-"));
+  mkdirSync(path.join(base, ".analysis"));
+  writeFileSync(path.join(base, ".analysis/T-2-notes.md"), "x");
+  const r = run("where", "T-2", "real", "--root", path.join(base, ".analysis"));
+  assert.match(r.stdout, /T-2-real\/lens {2}\(new\)/);
 });

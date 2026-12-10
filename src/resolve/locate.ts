@@ -9,6 +9,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { Tile } from "../lens";
 import { dbtFile } from "./dbt";
+import { inside } from "./paths";
 import { findSymbol, langOf, type Block } from "./symbols";
 
 export { dbtFile, forgetDbtIndex } from "./dbt";
@@ -29,7 +30,8 @@ export interface Located {
 const LSP_WAIT_MS = 2500;
 
 export async function locate(tile: Tile, base: string): Promise<Located | { problem: string }> {
-  const file = tile.path ? path.join(base, tile.path) : tile.dbt ? await dbtFile(base, tile.dbt) : undefined;
+  if (tile.path && !inside(base, tile.path)) return { problem: `${tile.path}: outside ${base} — paths start at the folder holding .analysis` };
+  const file = tile.path ? inside(base, tile.path) : tile.dbt ? await dbtFile(base, tile.dbt) : undefined;
   if (!file) return { problem: tile.dbt ? `dbt '${tile.dbt}': no file with that name under ${base}` : "no path" };
   const uri = vscode.Uri.file(file);
   let doc: vscode.TextDocument;

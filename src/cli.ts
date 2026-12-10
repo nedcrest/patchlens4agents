@@ -13,13 +13,14 @@
 // Output is for an agent to read: problems first, one line per item, no colour
 // unless the output is a terminal.
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
 import { dbtFile } from "./resolve/dbt";
+import { baseOfLens, inside } from "./resolve/paths";
 import { closest, findSymbol, langOf, outline, outlineNames, type Block } from "./resolve/symbols";
 
 const tty = process.stdout.isTTY;
@@ -65,10 +66,24 @@ function parseArgs(argv: string[]): Args {
   return out;
 }
 
+/** The current folder as the shell sees it: through symlinks, not resolved.
+ *  His `.analysis` folders are symlinks into a notes repository. */
+function logicalCwd(): string {
+  const pwd = process.env.PWD;
+  try {
+    if (pwd && statSync(pwd).ino === statSync(process.cwd()).ino) return pwd;
+  } catch { /* fall through */ }
+  return process.cwd();
+}
+
+function isDirSync(p: string): boolean {
+  try { return statSync(p).isDirectory(); } catch { return false; }
+}
+
 // ─────────────────────────────── check ───────────────────────────────
 
 async function findLensFiles(arg: string | undefined): Promise<string[]> {
-  const target = path.resolve(arg ?? "lens");
+  const target = path.resolve(logicalCwd(), arg ?? "lens");
   const st = await fs.stat(target).catch(() => undefined);
   if (!st) throw new Error(`no such file or folder: ${target}`);
   if (st.isFile()) return [target];
@@ -88,7 +103,7 @@ async function check(arg: string | undefined): Promise<number> {
 
 /** Returns the number of problems found. */
 async function checkOne(file: string): Promise<number> {
-  const base = path.resolve(path.dirname(file), "..", "..", "..");
+  const base = baseOfLens(file);
   const text = await fs.readFile(file, "utf8");
   const lines: string[] = [];
   const problems: string[] = [];
@@ -144,7 +159,8 @@ async function checkOne(file: string): Promise<number> {
 async function resolveTile(t: Tile, base: string): Promise<{ line?: string; problem?: string; warning?: string }> {
   if (!t.path && !t.dbt) return {};
   const where = `${t.path ?? "dbt:" + t.dbt}${t.symbol ? " › " + t.symbol : ""}`;
-  const abs = t.path ? path.join(base, t.path) : await dbtFile(base, t.dbt!);
+  if (t.path && !inside(base, t.path)) return { problem: `${where}: outside ${base} — paths start at the folder holding .analysis` };
+  const abs = t.path ? inside(base, t.path) : await dbtFile(base, t.dbt!);
   if (!abs) return { problem: `${where}: no dbt model, seed or macro named '${t.dbt}' under ${base}` };
   let text: string;
   try { text = await fs.readFile(abs, "utf8"); } catch { return { problem: `${where}: file not found (${abs})` }; }
@@ -192,12 +208,12 @@ function style(t: Tile): string[] {
 // ─────────────────────────────── where / init ───────────────────────────────
 
 /** The nearest `.analysis` folder up from `from`, or --root. */
-function analysisRoot(args: Args, from = process.cwd()): string | undefined {
+function analysisRoot(args: Args, from = "."): string | undefined {
   if (typeof args.root === "string") {
     const r = path.resolve(args.root);
     return path.basename(r) === ".analysis" ? r : path.join(r, ".analysis");
   }
-  for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
+  for (let dir = path.resolve(logicalCwd(), from); ; dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, ".analysis"))) return path.join(dir, ".analysis");
     if (path.dirname(dir) === dir) return undefined;
   }
@@ -205,7 +221,7 @@ function analysisRoot(args: Args, from = process.cwd()): string | undefined {
 
 async function taskFolder(root: string, task: string): Promise<string | undefined> {
   const names = await fs.readdir(root).catch(() => [] as string[]);
-  const hit = names.find((n) => n === task || n.startsWith(task + "-"));
+  const hit = names.find((n) => (n === task || n.startsWith(task + "-")) && isDirSync(path.join(root, n)));
   return hit ? path.join(root, hit) : undefined;
 }
 

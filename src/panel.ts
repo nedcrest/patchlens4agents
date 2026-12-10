@@ -15,6 +15,7 @@ import { parseLens, type Group, type Lens, type Tile } from "./lens";
 import { escapeHtml, highlight } from "./highlight";
 import { dbtFile, locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
+import { inside } from "./resolve/paths";
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
 
@@ -246,7 +247,15 @@ export class LensPanel {
 
   /** Open a file from the tree, at a symbol's lines when given. */
   private async openAt(rel: string, line?: number, end?: number): Promise<void> {
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(this.base, rel)));
+    const abs = inside(this.base, rel);
+    if (!abs) return;   // the webview only ever sends paths from the tree, which are inside
+    let doc: vscode.TextDocument;
+    try {
+      doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+    } catch {
+      void vscode.window.showWarningMessage(`PatchLens: ${rel} is gone`);
+      return;
+    }
     const editor = await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
     if (line === undefined) return;
     const last = Math.min(end ?? line, doc.lineCount - 1);
