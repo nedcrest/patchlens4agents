@@ -139,6 +139,18 @@ function names(nodes: OutlineNode[], prefix = "", out = new Set<string>()): Set<
 export async function commitChanges(repo: string, sha: string): Promise<SymbolChange[]> {
   const diff = parseDiff(await git(repo, ["show", "--format=", "-U0", "--no-color", "--find-renames", "--no-ext-diff", sha]));
   const parent = (await gitOk(repo, ["rev-parse", `${sha}^`]))?.trim();
+  return changesOf(repo, diff, (p) => `${sha}:${p}`, parent ? (p) => `${parent}:${p}` : undefined);
+}
+
+/** What is staged for the next commit, per symbol (for the pre-commit hook). */
+export async function stagedChanges(repo: string): Promise<SymbolChange[]> {
+  const diff = parseDiff(await git(repo, ["diff", "--cached", "-U0", "--no-color", "--find-renames", "--no-ext-diff"]));
+  const head = (await gitOk(repo, ["rev-parse", "HEAD"]))?.trim();
+  return changesOf(repo, diff, (p) => `:${p}`, head ? (p) => `${head}:${p}` : undefined);
+}
+
+/** Changes per symbol from a parsed diff; `newRef`/`oldRef` name a file's two versions for `git show`. */
+async function changesOf(repo: string, diff: FileDiff[], newRef: (p: string) => string, oldRef?: (p: string) => string): Promise<SymbolChange[]> {
   const out: SymbolChange[] = [];
   for (const f of diff) {
     const p = (f.newPath ?? f.oldPath)!;
@@ -147,8 +159,8 @@ export async function commitChanges(repo: string, sha: string): Promise<SymbolCh
       out.push({ path: p, kind: f.status === "added" ? "added" : "removed", added: f.status === "added" ? n : 0, removed: f.status === "deleted" ? n : 0 });
       continue;
     }
-    const newText = (await gitOk(repo, ["show", `${sha}:${f.newPath}`])) ?? "";
-    const oldText = parent && f.oldPath ? (await gitOk(repo, ["show", `${parent}:${f.oldPath}`])) ?? "" : "";
+    const newText = (await gitOk(repo, ["show", newRef(f.newPath!)])) ?? "";
+    const oldText = oldRef && f.oldPath ? (await gitOk(repo, ["show", oldRef(f.oldPath)])) ?? "" : "";
     const lang = langOf(p);
     const newOutline = outline(newText, lang);
     const oldOutline = outline(oldText, lang);

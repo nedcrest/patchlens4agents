@@ -92,3 +92,36 @@ test("where ignores a stray file named like the task", () => {
   const r = run("where", "T-2", "real", "--root", path.join(base, ".analysis"));
   assert.match(r.stdout, /T-2-real\/lens {2}\(new\)/);
 });
+
+test("hooks: installed, they remind at commit and push, and never block", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-hooks-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8", env: { ...process.env, PATH: binPath } });
+  // `patchlens` on PATH for the hooks: this test's build.
+  const bin = mkdtempSync(path.join(tmpdir(), "patchlens-bin-"));
+  writeFileSync(path.join(bin, "patchlens"), `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`, { mode: 0o755 });
+  const binPath = `${bin}:${process.env.PATH}`;
+  g("init", "-q", "-b", "main");
+  g("config", "user.email", "t@example.com");
+  g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  g("checkout", "-qb", "SHOP-5-demo");
+  mkdirSync(path.join(base, ".analysis/SHOP-5-demo/lens"), { recursive: true });
+  writeFileSync(path.join(base, ".analysis/SHOP-5-demo/lens/analysis.yaml"), head + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  writeFileSync(path.join(base, ".git/info/exclude"), ".analysis\n");
+  const inst = spawnSync(process.execPath, [cli, "hooks", "install"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.equal(inst.status, 0, inst.stderr);
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n\n\ndef g():\n    pass\n");
+  g("add", "-A");
+  const commit = g("commit", "-m", "change f, add g");
+  assert.equal(commit.status, 0);
+  assert.match(commit.stderr, /PatchLens · staged 2 changes; touches f/);
+  assert.match(commit.stderr, /not in the lens: x\.py › g/);
+  assert.match(commit.stderr, /has no note yet: patchlens note-commit/);
+  const bare = mkdtempSync(path.join(tmpdir(), "patchlens-remote-"));
+  spawnSync("git", ["init", "-q", "--bare", bare]);
+  g("remote", "add", "origin", bare);
+  const push = g("push", "-q", "-u", "origin", "SHOP-5-demo");
+  assert.equal(push.status, 0, push.stderr);                       // never blocks
+  assert.match(push.stderr, /whys owed before this push: .*\(no note\)/);
+});

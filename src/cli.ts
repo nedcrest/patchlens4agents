@@ -22,7 +22,7 @@ import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
 import { buildNote, missingWhys, noteText, parseNote, readNotes } from "./commits";
-import { commitChanges, currentBranch, reposOf, taskCommits, taskOfBranch } from "./git";
+import { commitChanges, currentBranch, reposOf, stagedChanges, taskCommits, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -41,9 +41,11 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
+  patchlens hooks install | uninstall      git hooks in this repository that remind (staged changes vs the lens,
+                                           commits without a note, whys owed before a push) and never block
 
   --root <dir>    the .analysis folder to use (default: the nearest one up from here)
-  --lens <dir>    the task folder (default: from the branch name, SHOP-1234-…, in .analysis)
+  --lens <dir>    the task folder (default: git config patchlens.lens, else the branch name SHOP-1234-… in .analysis)
 
 Exit code: 0 clean, 1 problems found, 2 usage error.`;
 
@@ -55,6 +57,8 @@ async function main(argv: string[]): Promise<number> {
     case "init": return init(args);
     case "commits": return commits(args);
     case "note-commit": return noteCommit(args);
+    case "hooks": return hooksCmd(args);
+    case "hook": return hook(args);
     case undefined: case "help": case "--help": case "-h":
       console.log(USAGE);
       return args._[0] ? 0 : 2;
@@ -218,6 +222,15 @@ async function lensDirFor(args: Args): Promise<string | undefined> {
     return existsSync(path.join(d, "lens")) ? path.join(d, "lens") : d;
   }
   const repo = await repoHere();
+  // A repository can name its lens when the branch does not (work on the
+  // default branch): git config patchlens.lens <task folder>.
+  if (repo) {
+    const set = (await promisify(execFile)("git", ["-C", repo, "config", "--get", "patchlens.lens"]).catch(() => ({ stdout: "" }))).stdout.trim();
+    if (set) {
+      const d = path.resolve(repo, set);
+      return existsSync(path.join(d, "lens")) ? path.join(d, "lens") : d;
+    }
+  }
   const branch = repo ? await currentBranch(repo) : undefined;
   const task = branch ? taskOfBranch(branch) : undefined;
   const root = analysisRoot(args);
@@ -291,6 +304,92 @@ async function checkNotes(dir: string, lens: Lens): Promise<{ problems: string[]
     if (gaps.length) warnings.push(`${name}: ${gaps.length} why${gaps.length === 1 ? "" : "s"} missing (${gaps.slice(0, 3).join("; ")}${gaps.length > 3 ? "; …" : ""})`);
   }
   return { problems, warnings, count: notes.length };
+}
+
+// ─────────────────────────────── hooks ───────────────────────────────
+//
+// Git hooks that remind and never block (decided with him, 2026-12-10): every
+// script ends with `exit 0`, and is silent where there is no lens for the
+// branch. Installed into the repository's hooks folder, never committed.
+
+const HOOKS = ["pre-commit", "post-commit", "pre-push"] as const;
+const MARK = "# patchlens: reminds, never blocks";
+
+async function hooksDir(repo: string): Promise<string> {
+  const { stdout } = await promisify(execFile)("git", ["-C", repo, "rev-parse", "--git-path", "hooks"]);
+  return path.resolve(repo, stdout.trim());
+}
+
+async function hooksCmd(args: Args): Promise<number> {
+  const sub = args._[1];
+  const repo = await repoHere();
+  if (!repo) { console.error("not in a git repository"); return 2; }
+  const dir = await hooksDir(repo);
+  if (sub === "install") {
+    await fs.mkdir(dir, { recursive: true });
+    for (const h of HOOKS) {
+      const file = path.join(dir, h);
+      const line = `command -v patchlens >/dev/null 2>&1 && patchlens hook ${h} "$@" || true`;
+      if (existsSync(file) && !(await fs.readFile(file, "utf8")).includes(MARK)) {
+        console.log(`${yellow("⚠")} ${h}: a hook is already there; not touched. To add PatchLens to it, append:\n    ${line}`);
+        continue;
+      }
+      await fs.writeFile(file, `#!/bin/sh\n${MARK}\n${line}\nexit 0\n`, { mode: 0o755 });
+      console.log(`${green("✓")} ${h}`);
+    }
+    return 0;
+  }
+  if (sub === "uninstall") {
+    for (const h of HOOKS) {
+      const file = path.join(dir, h);
+      if (existsSync(file) && (await fs.readFile(file, "utf8")).includes(MARK)) { await fs.rm(file); console.log(`removed ${h}`); }
+    }
+    return 0;
+  }
+  console.error("usage: patchlens hooks install | uninstall");
+  return 2;
+}
+
+/** What a hook says. Always exit 0: a reminder, never a gate. */
+async function hook(args: Args): Promise<number> {
+  try {
+    const name = args._[1];
+    const dir = await lensDirFor(args);
+    const loaded = dir && await loadLensIn(dir);
+    const repo = await repoHere();
+    if (!dir || !loaded || !repo) return 0;   // no lens for this branch: nothing to say
+    const say = (s: string) => console.error(`PatchLens · ${s}`);
+    if (name === "pre-commit") {
+      const staged = await stagedChanges(repo);
+      if (!staged.length) return 0;
+      const repoName = path.relative(loaded.base, repo);
+      const full = (p: string) => (repoName ? `${repoName}/${p}` : p);
+      const tiles = [...loaded.lens.byId.values()];
+      const hit = new Set<string>(), outside: string[] = [];
+      for (const c of staged) {
+        const t = tiles.find((x) => x.path === full(c.path) && (!x.symbol || !c.symbol || x.symbol === c.symbol || c.symbol.endsWith("." + x.symbol)));
+        if (t) hit.add(t.title); else outside.push(`${c.path}${c.symbol ? " › " + c.symbol : ""}`);
+      }
+      say(`staged ${staged.length} change${staged.length === 1 ? "" : "s"}${hit.size ? `; touches ${[...hit].join(", ")}` : ""}`);
+      if (outside.length) say(`not in the lens: ${outside.slice(0, 5).join("; ")}${outside.length > 5 ? "; …" : ""}`);
+    } else if (name === "post-commit") {
+      const short = (await promisify(execFile)("git", ["-C", repo, "rev-parse", "--short", "HEAD"])).stdout.trim();
+      if (!existsSync(path.join(dir, "commits", `${short}.yaml`))) say(`${short} has no note yet: patchlens note-commit`);
+    } else if (name === "pre-push") {
+      const notes = await readNotes(dir);
+      const owed: string[] = [];
+      for (const r of await reposOf(loaded.base, loaded.lens.repos)) {
+        for (const c of await taskCommits(r.dir, loaded.lens.since.get(r.name))) {
+          if (c.pushed) continue;
+          const n = notes.find((x) => x.note && (c.sha.startsWith(x.note.commit) || x.note.commit.startsWith(c.sha)))?.note;
+          if (!n) owed.push(`${c.short} (no note)`);
+          else if (missingWhys(n).length) owed.push(`${c.short} (${missingWhys(n).length} whys)`);
+        }
+      }
+      say(owed.length ? `whys owed before this push: ${owed.join(", ")} — the lens shows it under 'Before push'` : "every commit has its why");
+    }
+  } catch { /* a reminder must never break git */ }
+  return 0;
 }
 
 // ─────────────────────────────── where / init ───────────────────────────────
