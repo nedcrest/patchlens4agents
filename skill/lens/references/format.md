@@ -63,3 +63,12 @@ Written by `patchlens note-commit`; you fill in the whys. A rerun keeps them.
 | `changes[]` | git | One per changed function / class / CTE (`symbol`), or per file (`path` only) for changes outside any symbol: `kind` (added / changed / removed), `added`, `removed` lines. |
 | `changes[].why` | you | One sentence: what *this* change is for. Leave the shared reason to the commit's `why`. |
 | `changes[].tile` | you | The analysis tile this change carries out (that tile needs an `id`). |
+
+## The other files in `lens/`
+
+| file | written by | what |
+|---|---|---|
+| `precommit.yaml` | `patchlens precommit`, then you | What is staged, per symbol, with your whys — same shape as a commit note; `note-commit` carries it into the note and removes it. |
+| `inputs.jsonl` | the tab (his comments), `patchlens inputs` (your answers) | Append-only: `{id, phase, target, where, text, status: open/seen/done, reply}`; a later line with the same id updates it. |
+| `approvals.jsonl` | the tab only (his "Approve") | `{kind: push/pr, at, heads: {repo: sha}, commits, text}`; `patchlens approved` judges it against the HEADs now. Never write it yourself. |
+| `pr.md` | `patchlens pr-draft`, then you | The PR text he approves; first line is the title. |

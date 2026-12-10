@@ -11,3 +11,6 @@
 - Commit notes: `tile 'x' is not in the lens` — the note links a tile id the
   lens lacks; `N whys missing` — write them. `no lens for this` from
   `note-commit` / `commits` — pass `--lens <task folder>`.
+- `patchlens approved push|pr`: `not approved` — ask him to approve in the
+  lens; `stale: … moved on after he approved` — a commit came after his
+  approval; he must look again. Never push or open the PR on either.

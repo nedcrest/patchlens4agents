@@ -117,27 +117,37 @@ HTML templates, Markdown sections: `references/symbols.md`. A full real lens:
   `billing/jobs/x.py`; with `<repo>/.analysis`, `dags/x.py`.
 - English, technical, like CONTEXT.md.
 
-## Commits and push
+## The timeline: pre-commit, commits, push, PR
 
-PatchLens is a visualiser: git knows *what* changed; only you know *why*.
+PatchLens shows him where the task stands — Analysis › commits › Pre-commit ›
+Before push › PR. Git knows *what* changed; you write *why*; **he approves,
+you act**. PatchLens itself never pushes.
 
-- **After each commit on the task**, in the repository: `patchlens
-  note-commit` (HEAD, or a rev). Git fills `lens/commits/<sha>.yaml` with the
-  changes per function / class, and the commit's `why` starts as the first
-  paragraph of its message — correct it if needed. Write `why` for each change
-  — one sentence, what it is *for* — and `tile: <id>` when a change carries
-  out an analysis tile (give that tile an `id`). A rerun keeps your whys.
-  A change's why says what *this* change is for; when several share a reason,
-  the commit's `why` carries it and each change says its own part — the tab
-  shows a why repeated in one file once, under the file.
-- **Before pushing**: `patchlens commits` until every commit is ✓. The tab's
-  "Before push" view is what he reviews.
-- **Once per repository**: `patchlens hooks install` — pre-commit, post-commit
-  and pre-push reminders; they never block.
-- The lens is found from the branch name (`SHOP-1234-…`), else from
-  `git config patchlens.lens <task folder>`, else pass `--lens <task folder>`
-  (to `note-commit`, `commits`). On a default branch, `git: [{ since: <sha> }]`
-  in the lens says where the task's commits start.
+- **Before every step on the task**: `patchlens inputs` — his comments (on
+  proposed tiles and pre-commit changes). Act on them or answer:
+  `patchlens inputs done <id> --reply "…"` (or `seen`).
+- **Before committing**: stage, then `patchlens precommit`. Write in
+  `lens/precommit.yaml` the commit's `why` and each change's — one sentence,
+  what it is *for*; a reason several changes share goes in the commit's `why`;
+  `tile: <id>` when a change carries out an analysis tile. He reviews it in
+  the Pre-commit view and may comment; read the comments before committing.
+- **After committing**: `patchlens note-commit` — it carries the pre-commit
+  whys into `lens/commits/<sha>.yaml` (without them it starts from the commit
+  message). Fill what is left.
+- **Before pushing**: `patchlens commits` until every commit is ✓, then
+  `patchlens approved push` must exit 0. If it does not, ask him to approve in
+  "Before push" and **do not push**. A commit after his approval makes it
+  stale — ask again.
+- **The PR**: `patchlens pr-draft`, edit `lens/pr.md` (first line = title),
+  ask him to approve it in the lens; when `patchlens approved pr` exits 0:
+  `gh pr create --draft --title "<first line>" --body-file <the rest>`. Always
+  a draft; never mark it ready or merge — that is his.
+- **Once per repository**: `patchlens hooks install` — reminders at commit
+  and push; they never block.
+- The lens is found from the branch name (`SHOP-1234-…`), else
+  `git config patchlens.lens <task folder>`, else `--lens <task folder>`. On a
+  default branch, `git: [{ since: <sha> }]` in the lens says where the task's
+  commits start.
 
 ## Lens and CONTEXT.md
 
