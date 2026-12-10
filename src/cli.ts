@@ -13,12 +13,16 @@
 // Output is for an agent to read: problems first, one line per item, no colour
 // unless the output is a terminal.
 
+import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { promisify } from "node:util";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
+import { buildNote, missingWhys, noteText, parseNote, readNotes } from "./commits";
+import { commitChanges, currentBranch, reposOf, taskCommits, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -34,7 +38,12 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens init  <TASK-ID> <slug>         create <.analysis>/<TASK-ID>-<slug>/lens/analysis.yaml
         [--title "…"] [--agent "…"]
 
+  patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
+  patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
+                                           the changes per symbol, you write the whys; rerun keeps them
+
   --root <dir>    the .analysis folder to use (default: the nearest one up from here)
+  --lens <dir>    the task folder (default: from the branch name, SHOP-1234-…, in .analysis)
 
 Exit code: 0 clean, 1 problems found, 2 usage error.`;
 
@@ -44,6 +53,8 @@ async function main(argv: string[]): Promise<number> {
     case "check": return check(args._[1]);
     case "where": return where(args);
     case "init": return init(args);
+    case "commits": return commits(args);
+    case "note-commit": return noteCommit(args);
     case undefined: case "help": case "--help": case "-h":
       console.log(USAGE);
       return args._[0] ? 0 : 2;
@@ -145,9 +156,13 @@ async function checkOne(file: string): Promise<number> {
     warnings.push(...style(t));
   }
 
+  const notes = await checkNotes(path.dirname(file), lens);
+  problems.push(...notes.problems);
+  warnings.push(...notes.warnings);
+
   const groups = lens.groups.length;
   console.log(`${problems.length ? red("✗") : green("✓")} ${file}`);
-  console.log(dim(`  base ${base} · ${lens.byId.size} tiles · ${groups} groups`));
+  console.log(dim(`  base ${base} · ${lens.byId.size} tiles · ${groups} groups${notes.count ? ` · ${notes.count} commit note${notes.count === 1 ? "" : "s"}` : ""}`));
   for (const p of problems) console.log(`  ${red("✗")} ${p}`);
   for (const w of warnings) console.log(`  ${yellow("⚠")} ${w}`);
   for (const l of lines) console.log(`  ${green("✓")} ${l}`);
@@ -181,6 +196,101 @@ function style(t: Tile): string[] {
   if (!t.summary.trim()) out.push(`${t.title}: empty caption`);
   if (t.status === "proposed" && t.change && !t.change.why) out.push(`${t.title}: proposed change without 'why'`);
   return out;
+}
+
+// ─────────────────────────────── commits ───────────────────────────────
+
+/** The repository the shell is in: its top folder, or undefined. */
+async function repoHere(): Promise<string | undefined> {
+  try {
+    const { stdout } = await promisify(execFile)("git", ["-C", logicalCwd(), "rev-parse", "--show-toplevel"]);
+    return stdout.trim() || undefined;
+  } catch { return undefined; }
+}
+
+/**
+ * The lens folder (…/<TASK>-<slug>/lens) this command is about: --lens, or the
+ * task in the current branch's name looked up in the nearest .analysis.
+ */
+async function lensDirFor(args: Args): Promise<string | undefined> {
+  if (typeof args.lens === "string") {
+    const d = path.resolve(logicalCwd(), args.lens);
+    return existsSync(path.join(d, "lens")) ? path.join(d, "lens") : d;
+  }
+  const repo = await repoHere();
+  const branch = repo ? await currentBranch(repo) : undefined;
+  const task = branch ? taskOfBranch(branch) : undefined;
+  const root = analysisRoot(args);
+  if (!task || !root) return undefined;
+  const folder = await taskFolder(root, task);
+  return folder ? path.join(folder, "lens") : undefined;
+}
+
+async function loadLensIn(dir: string): Promise<{ lens: Lens; base: string } | undefined> {
+  const file = (await fs.readdir(dir).catch(() => [] as string[])).filter(isLensFile).map((f) => path.join(dir, f))[0];
+  if (!file) return undefined;
+  return { lens: parseLens(await fs.readFile(file, "utf8"), file), base: baseOfLens(file) };
+}
+
+const NO_LENS = "no lens for this: pass --lens <task folder>, or work on a branch named after the task (SHOP-1234-…) with its folder in .analysis";
+
+async function commits(args: Args): Promise<number> {
+  const dir = await lensDirFor(args);
+  const loaded = dir && await loadLensIn(dir);
+  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  const notes = await readNotes(dir);
+  const bySha = (sha: string) => notes.find((n) => n.note && (sha.startsWith(n.note.commit) || n.note.commit.startsWith(sha)));
+  let missing = 0;
+  for (const r of await reposOf(loaded.base, loaded.lens.repos)) {
+    const list = await taskCommits(r.dir, loaded.lens.since.get(r.name));
+    console.log(dim(`${r.name || path.basename(r.dir)} · ${list.length} commit${list.length === 1 ? "" : "s"}`));
+    for (const c of list) {
+      const n = bySha(c.sha);
+      const gaps = n?.note ? missingWhys(n.note).length : 0;
+      if (!n || gaps) missing++;
+      const mark = !n ? red("✗ no note") : gaps ? yellow(`⚠ ${gaps} why missing`) : green("✓");
+      console.log(`  ${c.short}  ${c.date}  ${mark.padEnd(tty ? 24 : 15)} ${c.subject}${c.pushed ? dim("  (pushed)") : ""}`);
+    }
+  }
+  return missing ? 1 : 0;
+}
+
+async function noteCommit(args: Args): Promise<number> {
+  const dir = await lensDirFor(args);
+  const loaded = dir && await loadLensIn(dir);
+  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  const top = (await repoHere()) ?? loaded.base;
+  const repoName = path.relative(loaded.base, top);
+  if (repoName.startsWith("..")) { console.error(`this repository (${top}) is not under the lens base ${loaded.base}`); return 2; }
+  const rev = args._[1] ?? "HEAD";
+  const { stdout } = await promisify(execFile)("git", ["-C", top, "log", "-1", "--format=%H%x09%h%x09%s", rev]).catch(() => ({ stdout: "" }));
+  if (!stdout.trim()) { console.error(`no commit '${rev}' in ${top}`); return 2; }
+  const [sha, short, subject] = stdout.trim().split("\t");
+  const file = path.join(dir, "commits", `${short}.yaml`);
+  const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
+  const note = buildNote(sha, repoName, subject, await commitChanges(top, sha), old);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, noteText(note), "utf8");
+  console.log(file);
+  const gaps = missingWhys(note);
+  for (const c of note.changes) console.log(`  ${c.kind.padEnd(8)} ${c.path}${c.symbol ? " › " + c.symbol : ""}  +${c.added} -${c.removed}${c.why ? "" : dim("  ← why?")}`);
+  if (gaps.length) console.log(yellow(`  write ${gaps.length} why${gaps.length === 1 ? "" : "s"} in the file${old ? "" : ""}; 'tile' links a change to its analysis tile`));
+  return 0;
+}
+
+/** Problems in the commit notes beside a lens: unknown tiles, missing whys (warnings). */
+async function checkNotes(dir: string, lens: Lens): Promise<{ problems: string[]; warnings: string[]; count: number }> {
+  const problems: string[] = [], warnings: string[] = [];
+  const notes = await readNotes(dir);
+  for (const n of notes) {
+    const name = path.basename(n.file);
+    problems.push(...n.problems.map((p) => `${name}: ${p}`));
+    if (!n.note) continue;
+    for (const c of n.note.changes) if (c.tile && !lens.byId.has(c.tile)) problems.push(`${name}: ${c.path}${c.symbol ? " › " + c.symbol : ""} — tile '${c.tile}' is not in the lens`);
+    const gaps = missingWhys(n.note);
+    if (gaps.length) warnings.push(`${name}: ${gaps.length} why${gaps.length === 1 ? "" : "s"} missing (${gaps.slice(0, 3).join("; ")}${gaps.length > 3 ? "; …" : ""})`);
+  }
+  return { problems, warnings, count: notes.length };
 }
 
 // ─────────────────────────────── where / init ───────────────────────────────

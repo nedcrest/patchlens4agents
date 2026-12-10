@@ -2,22 +2,42 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://patchlens.local/schema/lens.schema.json",
   "title": "PatchLens lens",
-  "description": "One task seen through a lens: a short extract, then groups of tiles. A tile names code by path and symbol; the range is found when the tile opens. Lives in .analysis/<TASK-ID>-<slug>/lens/analysis.json beside the repositories; every path starts at the folder that holds .analysis.",
+  "description": "One task seen through a lens: a short extract, then groups of tiles. A tile names code by path and symbol; the range is found when the tile opens. Lives in .analysis/<TASK-ID>-<slug>/lens/analysis.yaml beside the repositories; every path starts at the folder that holds .analysis.",
   "type": "object",
-  "required": ["version", "title", "groups"],
+  "required": [
+    "version",
+    "title",
+    "groups"
+  ],
   "additionalProperties": false,
   "properties": {
-    "$schema": { "type": "string" },
-    "version": { "const": 1 },
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
     "task": {
       "type": "string",
       "description": "Ticket id (SHOP-1234), or repo-PR-N for work that starts from someone else's pull request."
     },
-    "title": { "type": "string", "description": "What the task is, in a few words." },
-    "created": { "type": "string", "description": "ISO date the lens was written." },
-    "agent": { "type": "string", "description": "Who wrote the lens, e.g. 'Claude Code (opus-5.5)'." },
+    "title": {
+      "type": "string",
+      "description": "What the task is, in a few words."
+    },
+    "created": {
+      "type": "string",
+      "description": "ISO date the lens was written."
+    },
+    "agent": {
+      "type": "string",
+      "description": "Who wrote the lens, e.g. 'Claude Code (opus-5.5)'."
+    },
     "repos": {
-      "type": "array", "items": { "type": "string" },
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
       "description": "Repository folders this task touches, as they appear at the start of paths."
     },
     "extract": {
@@ -25,34 +45,95 @@
       "description": "Markdown, 3-8 lines: what the task is, what was found, what the plan is. The part to read if nothing else is read."
     },
     "groups": {
-      "type": "array", "items": { "$ref": "#/definitions/group" }, "minItems": 1
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/group"
+      },
+      "minItems": 1
+    },
+    "git": {
+      "type": "array",
+      "description": "Where the task's commits start, per repository, when the branch does not say (no upstream, or work on the default branch). Commits after 'since' belong to the task.",
+      "items": {
+        "type": "object",
+        "required": [
+          "since"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Repository folder under the base; omit or \"\" when the base is the repository."
+          },
+          "since": {
+            "type": "string",
+            "description": "A commit: the task's commits are those after it."
+          }
+        }
+      }
     }
   },
   "definitions": {
     "group": {
       "type": "object",
-      "required": ["title"],
+      "required": [
+        "title"
+      ],
       "additionalProperties": false,
       "description": "A dropdown section. Groups follow the code: repo > module > file; dbt layer > model. Nest groups for deeper levels.",
       "properties": {
-        "id": { "$ref": "#/definitions/id" },
-        "title": { "type": "string" },
-        "summary": { "type": "string", "description": "One sentence: why this group matters to the task." },
-        "open": { "type": "boolean", "description": "Open on first view. Default: top-level groups open, nested ones closed." },
-        "groups": { "type": "array", "items": { "$ref": "#/definitions/group" } },
-        "tiles": { "type": "array", "items": { "$ref": "#/definitions/tile" } }
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string",
+          "description": "One sentence: why this group matters to the task."
+        },
+        "open": {
+          "type": "boolean",
+          "description": "Open on first view. Default: top-level groups open, nested ones closed."
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/group"
+          }
+        },
+        "tiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/tile"
+          }
+        }
       }
     },
     "tile": {
       "type": "object",
-      "required": ["title", "summary"],
+      "required": [
+        "title",
+        "summary"
+      ],
       "additionalProperties": false,
       "description": "A panel: a title, a one-or-two-sentence caption, and (when it names code) a code segment behind a toggle.",
       "properties": {
-        "id": { "$ref": "#/definitions/id" },
-        "title": { "type": "string", "description": "Usually the symbol or file name." },
-        "summary": { "type": "string", "description": "1-2 sentences, plain words: what this piece does for the task. Shown always." },
-        "details": { "type": "string", "description": "Markdown, optional: the longer explanation, traps, numbers. Shown when the tile opens." },
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "title": {
+          "type": "string",
+          "description": "Usually the symbol or file name."
+        },
+        "summary": {
+          "type": "string",
+          "description": "1-2 sentences, plain words: what this piece does for the task. Shown always."
+        },
+        "details": {
+          "type": "string",
+          "description": "Markdown, optional: the longer explanation, traps, numbers. Shown when the tile opens."
+        },
         "path": {
           "type": "string",
           "description": "File path from the folder that holds .analysis, starting with the repo folder when there are several: 'billing/jobs/invoices.py'."
@@ -65,10 +146,27 @@
           "description": "Lines, 1-based inclusive, as a fallback when there is no symbol: {\"start\": 12, \"end\": 40} or \"12-40\".",
           "oneOf": [
             {
-              "type": "object", "required": ["start", "end"], "additionalProperties": false,
-              "properties": { "start": { "type": "integer", "minimum": 1 }, "end": { "type": "integer", "minimum": 1 } }
+              "type": "object",
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "start": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
             },
-            { "type": "string", "pattern": "^\\d+(-\\d+)?$" }
+            {
+              "type": "string",
+              "pattern": "^\\d+(-\\d+)?$"
+            }
           ]
         },
         "dbt": {
@@ -76,18 +174,31 @@
           "description": "A dbt model, seed, snapshot or macro by name; its file is found under the paths' root. Use instead of path."
         },
         "status": {
-          "enum": ["context", "proposed", "changed"],
+          "enum": [
+            "context",
+            "proposed",
+            "changed"
+          ],
           "description": "context: how it is now (default). proposed: a change suggested, not made. changed: changed in this task."
         },
         "change": {
           "type": "object",
-          "required": ["new"],
+          "required": [
+            "new"
+          ],
           "additionalProperties": false,
           "description": "For status 'proposed': the replacement, like an editor's find-and-replace. Omit 'old' to describe new code.",
           "properties": {
-            "old": { "type": "string" },
-            "new": { "type": "string" },
-            "why": { "type": "string", "description": "One sentence: what the change stops from happening." }
+            "old": {
+              "type": "string"
+            },
+            "new": {
+              "type": "string"
+            },
+            "why": {
+              "type": "string",
+              "description": "One sentence: what the change stops from happening."
+            }
           }
         },
         "links": {
@@ -95,20 +206,47 @@
           "description": "Other tiles this one leads to: calls, reads, feeds. Draws the flow across files and repos.",
           "items": {
             "oneOf": [
-              { "$ref": "#/definitions/id" },
               {
-                "type": "object", "required": ["to"], "additionalProperties": false,
-                "properties": { "to": { "$ref": "#/definitions/id" }, "label": { "type": "string", "description": "'calls', 'reads', 'writes', 'feeds'…" } }
+                "$ref": "#/definitions/id"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "to": {
+                    "$ref": "#/definitions/id"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "'calls', 'reads', 'writes', 'feeds'…"
+                  }
+                }
               }
             ]
           }
         },
-        "tags": { "type": "array", "items": { "type": "string" }, "description": "Short labels: 'dbt:cleaned', 'airflow', 'entry point'." },
-        "tiles": { "type": "array", "items": { "$ref": "#/definitions/tile" }, "description": "Child tiles: methods of a class, CTEs of a model." }
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Short labels: 'dbt:cleaned', 'airflow', 'entry point'."
+        },
+        "tiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/tile"
+          },
+          "description": "Child tiles: methods of a class, CTEs of a model."
+        }
       }
     },
     "id": {
-      "type": "string", "pattern": "^[A-Za-z0-9_./#:-]+$",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_./#:-]+$",
       "description": "Stable id for links. Defaults to the tile's path#symbol."
     }
   }

@@ -45,6 +45,7 @@ export interface RawLens {
   repos?: string[];
   extract?: string;
   groups: RawGroup[];
+  git?: { repo?: string; since: string }[];
 }
 
 /** Lines, 1-based inclusive — the way people and agents count them. */
@@ -83,6 +84,8 @@ export interface Lens {
   repos: string[];
   extract?: string;
   groups: Group[];
+  /** Where the task's commits start, per repository folder ("" = the base). */
+  since: Map<string, string>;
   /** Every tile by id, nested ones included. */
   byId: Map<string, Tile>;
   problems: string[];
@@ -214,5 +217,8 @@ export function parseLens(text: string, file = "lens.json"): Lens {
   return {
     task: typeof raw.task === "string" ? raw.task : undefined, title: typeof raw.title === "string" ? raw.title : "(untitled lens)", created: raw.created, agent: raw.agent,
     repos: raw.repos ?? [], extract: raw.extract, groups, byId, problems,
+    since: new Map(list<{ repo?: string; since?: string }>(raw.git, "git", "lens")
+      .filter((g) => g && typeof g.since === "string")
+      .map((g) => [typeof g.repo === "string" ? g.repo : "", g.since as string])),
   };
 }

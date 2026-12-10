@@ -1,0 +1,98 @@
+// A commit note: what git cannot know about a commit — why, change by change,
+// and which analysis tile each change carries out. Git supplies the rest
+// (`note-commit` fills it in). Lives in lens/commits/<short sha>.yaml.
+//
+// No `vscode` import: shared by the CLI and the extension.
+
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { parse as parseYaml, stringify } from "yaml";
+import type { SymbolChange } from "./git";
+
+export interface NoteChange {
+  path: string;
+  symbol?: string;
+  kind: "added" | "changed" | "removed";
+  added: number;
+  removed: number;
+  /** One sentence the agent writes: what this change is for. */
+  why: string;
+  /** The analysis tile this change carries out. */
+  tile?: string;
+}
+
+export interface CommitNote {
+  version: 1;
+  commit: string;
+  /** Repository folder under the base; "" when the base is the repository. */
+  repo: string;
+  subject: string;
+  /** The commit as a whole, one or two sentences. */
+  why: string;
+  changes: NoteChange[];
+}
+
+export interface ReadNote { file: string; note?: CommitNote; problems: string[] }
+
+export function parseNote(text: string): { note?: CommitNote; problems: string[] } {
+  const problems: string[] = [];
+  let raw: Record<string, unknown>;
+  try { raw = parseYaml(text) as Record<string, unknown>; } catch (e) { return { problems: [`not YAML: ${(e as Error).message}`] }; }
+  if (!raw || typeof raw !== "object" || typeof raw.commit !== "string") return { problems: ["no 'commit'"] };
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const changes: NoteChange[] = [];
+  if (raw.changes !== undefined && !Array.isArray(raw.changes)) problems.push("'changes' should be a list");
+  for (const c of Array.isArray(raw.changes) ? raw.changes : []) {
+    const o = c as Record<string, unknown>;
+    if (!o || typeof o.path !== "string") { problems.push(`a change without a path: ${JSON.stringify(c)}`); continue; }
+    const kind = o.kind === "added" || o.kind === "removed" ? o.kind : "changed";
+    changes.push({
+      path: o.path, symbol: typeof o.symbol === "string" ? o.symbol : undefined, kind,
+      added: Number(o.added) || 0, removed: Number(o.removed) || 0,
+      why: str(o.why), tile: typeof o.tile === "string" ? o.tile : undefined,
+    });
+  }
+  return { note: { version: 1, commit: raw.commit, repo: str(raw.repo), subject: str(raw.subject), why: str(raw.why), changes }, problems };
+}
+
+export async function readNotes(lensDir: string): Promise<ReadNote[]> {
+  const dir = path.join(lensDir, "commits");
+  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  const out: ReadNote[] = [];
+  for (const n of names.filter((x) => /\.ya?ml$/.test(x)).sort()) {
+    const file = path.join(dir, n);
+    out.push({ file, ...parseNote(await fs.readFile(file, "utf8")) });
+  }
+  return out;
+}
+
+/**
+ * A note for a commit, from git's changes. When a note exists, its whys and
+ * tiles are kept for the changes that are still there (by path + symbol).
+ */
+export function buildNote(commit: string, repo: string, subject: string, changes: SymbolChange[], old?: CommitNote): CommitNote {
+  const key = (c: { path: string; symbol?: string }) => `${c.path}#${c.symbol ?? ""}`;
+  const kept = new Map((old?.changes ?? []).map((c) => [key(c), c]));
+  return {
+    version: 1, commit, repo, subject, why: old?.why ?? "",
+    changes: changes.map((c) => ({
+      path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed,
+      why: kept.get(key(c))?.why ?? "", tile: kept.get(key(c))?.tile,
+    })),
+  };
+}
+
+export function noteText(note: CommitNote): string {
+  const clean = { ...note, changes: note.changes.map((c) => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined))) };
+  return `# What this commit did and why. Git filled in the changes; write 'why' for the
+# commit and for each change, and 'tile' when a change carries out an analysis tile.
+${stringify(clean, { lineWidth: 0 })}`;
+}
+
+/** Whys still missing: the commit's own and its changes'. */
+export function missingWhys(note: CommitNote): string[] {
+  const out: string[] = [];
+  if (!note.why.trim()) out.push("the commit's 'why'");
+  for (const c of note.changes) if (!c.why.trim()) out.push(`${c.path}${c.symbol ? " › " + c.symbol : ""}`);
+  return out;
+}
