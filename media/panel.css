@@ -239,3 +239,7 @@ details.group > summary .chip.link { margin-left: auto; }
 .drawer-tools { margin-left: auto; display: flex; gap: 6px; }
 .drawer-body { overflow: auto; flex: 1 1 auto; }
 .drawer-body .diff { border: 0; border-radius: 0; font-size: var(--vscode-editor-font-size, 13px); }
+.commit-message { margin-top: 8px; }
+.commit-message summary { cursor: pointer; }
+.commit-message p, .commit-message ul { margin: 6px 0; max-width: 110ch; font-size: 1.15em; }
+.commit-message .trailers { font-size: .8em; color: var(--muted); margin-top: 6px; }

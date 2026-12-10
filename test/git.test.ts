@@ -51,3 +51,14 @@ test("commitChanges places each hunk in its symbol: added, changed, removed", as
   const commits = await taskCommits(r.dir, base);
   assert.deepEqual(commits.map((c) => c.subject), ["change"]);
 });
+
+test("commit message: paragraphs unwrapped, lists kept, trailers apart", async () => {
+  const r = repo();
+  writeFileSync(path.join(r.dir, "a.txt"), "x\n");
+  r.g("add", "-A");
+  r.g("commit", "-qm", "Subject line\n\nA paragraph that git\nwrapped at seventy-two.\n\n- one\n- two\n\nCo-Authored-By: X <x@example.com>");
+  const { commitMessage } = await import("../src/git");
+  const m = await commitMessage(r.dir, "HEAD");
+  assert.deepEqual(m.body, ["A paragraph that git wrapped at seventy-two.", "- one\n- two"]);
+  assert.deepEqual(m.trailers, ["Co-Authored-By: X <x@example.com>"]);
+});

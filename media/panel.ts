@@ -33,13 +33,15 @@ interface State {
   /** The change whose diff is in the bottom drawer, and the drawer's height. */
   drawer: string;
   drawerH: number;
+  /** The commit message block open in commit views. */
+  messageOpen: boolean;
 }
 
 const vscode = acquireVsCodeApi();
 /** Every message to the extension goes through here, typed. */
 const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340,
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true,
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -64,7 +66,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 }
 
 /** HTML made by the extension from markdown-it with raw HTML disabled. */
-function htmlEl(tag: "div" | "span" | "p", cls: string, html: string): HTMLElement {
+function htmlEl(tag: "div" | "span" | "p" | "li", cls: string, html: string): HTMLElement {
   const e = el(tag, cls);
   e.innerHTML = html;
   return e;
@@ -535,6 +537,19 @@ function renderCommitView(main: HTMLElement): void {
   head.appendChild(el("h2", "commit-subject", c.subject));
   if (data?.why) head.appendChild(htmlEl("p", "summary", data.why));
   else head.appendChild(el("p", "muted", c.noted ? "The note has no 'why' for the commit yet." : "No note yet — `patchlens note-commit " + c.short + "` writes one."));
+  // The commit message as written: what the author told git, in full.
+  if (data?.message.length || data?.trailers.length) {
+    const msg = el("details", "commit-message");
+    msg.open = state.messageOpen;
+    msg.addEventListener("toggle", () => { state.messageOpen = msg.open; save(); });
+    msg.appendChild(el("summary", "label", "Commit message"));
+    for (const p of data.message) {
+      // Lists keep their lines; prose is one paragraph that wraps to the tab.
+      msg.appendChild(/^\s*[-*] /m.test(p) ? listEl(p) : htmlEl("p", "", p));
+    }
+    if (data.trailers.length) msg.appendChild(el("div", "trailers", data.trailers.join(" · ")));
+    head.appendChild(msg);
+  }
   main.appendChild(head);
   if (!data) { main.appendChild(el("p", "pending", "Reading the commit…")); return; }
   // One group per file, in the commit's order.
@@ -555,6 +570,18 @@ function renderCommitView(main: HTMLElement): void {
     d.appendChild(body);
     main.appendChild(d);
   }
+}
+
+/** "- a\n- b" (already HTML-escaped) as a list. */
+function listEl(p: string): HTMLElement {
+  const ul = el("ul");
+  for (const l of p.split("\n")) {
+    const item = l.replace(/^\s*[-*] /, "");
+    if (!item.trim()) continue;
+    if (/^\s*[-*] /.test(l) || !ul.lastElementChild) ul.appendChild(htmlEl("li", "", item));
+    else ul.lastElementChild.innerHTML += " " + item.trim();   // a wrapped continuation line
+  }
+  return ul;
 }
 
 function renderPrepush(main: HTMLElement): void {

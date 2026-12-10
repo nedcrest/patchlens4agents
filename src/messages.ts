@@ -49,7 +49,11 @@ export interface ViewChange {
   why: string; tile?: string; tileTitle?: string;
 }
 
-export interface CommitView { sha: string; short: string; repo: string; subject: string; why: string; changes: ViewChange[] }
+export interface CommitView {
+  sha: string; short: string; repo: string; subject: string; why: string; changes: ViewChange[];
+  /** The commit message's body as paragraphs (HTML-escaped), and its trailers. */
+  message: string[]; trailers: string[];
+}
 
 /** From the tab to the extension. */
 export type ToHost =

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseLens, type Group, type Tile } from "../../src/lens";
 import { outline, langOf } from "../../src/resolve/symbols";
-import { commitChanges, fileDiffText, reposOf, taskCommits } from "../../src/git";
+import { commitChanges, commitMessage, fileDiffText, reposOf, taskCommits } from "../../src/git";
 import { readNotes, missingWhys } from "../../src/commits";
 import { renderUnified } from "../../src/diffhtml";
 const lensFile = process.argv[2], out = process.argv[3];
@@ -43,7 +43,8 @@ list("");
           why: w?.why ?? "", tile: w?.tile, tileTitle: w?.tile ? lens.byId.get(w.tile)?.title : undefined };
       });
       for (const ch of changes) diffs[ch.id] = renderUnified(await fileDiffText(r.dir, c.sha, ch.path, 3), ch.lines?.start, ch.lines?.end);
-      commitViews[c.sha] = { sha: c.sha, short: c.short, repo: r.name, subject: c.subject, why: n?.why ?? "", changes };
+      const msg = await commitMessage(r.dir, c.sha);
+      commitViews[c.sha] = { sha: c.sha, short: c.short, repo: r.name, subject: c.subject, why: n?.why ?? "", changes, message: msg.body, trailers: msg.trailers };
     }
   }
   (view as any).commits = commits;

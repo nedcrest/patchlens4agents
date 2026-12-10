@@ -194,6 +194,25 @@ async function changesOf(repo: string, diff: FileDiff[], newRef: (p: string) => 
   return out;
 }
 
+export interface CommitMessage {
+  /** Paragraphs of the body, each one line again (git wraps them at ~72). */
+  body: string[];
+  /** `Key: value` lines at the end: Co-Authored-By, Signed-off-by, … */
+  trailers: string[];
+}
+
+/** A commit's message after its subject, as paragraphs, trailers apart. */
+export async function commitMessage(repo: string, sha: string): Promise<CommitMessage> {
+  const text = (await gitOk(repo, ["log", "-1", "--format=%b", sha])) ?? "";
+  const paras = text.replace(/\r/g, "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const trailers: string[] = [];
+  const last = paras[paras.length - 1];
+  if (last && last.split("\n").every((l) => /^[A-Za-z][\w-]*: /.test(l))) trailers.push(...paras.pop()!.split("\n"));
+  // A paragraph is unwrapped; a list (lines starting "- " or "* ") keeps its lines.
+  const body = paras.map((p) => (/^\s*[-*] /m.test(p) ? p : p.replace(/\n/g, " ")));
+  return { body, trailers };
+}
+
 /** The unified diff of one file in a commit, with a little context — for drawing. */
 export async function fileDiffText(repo: string, sha: string, file: string, context = 3): Promise<string> {
   return (await gitOk(repo, ["show", "--format=", `-U${context}`, "--no-color", "--no-ext-diff", sha, "--", file])) ?? "";

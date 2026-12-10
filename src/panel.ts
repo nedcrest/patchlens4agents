@@ -18,7 +18,7 @@ import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
 import type { CommitView, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
 import { missingWhys, readNotes, type ReadNote } from "./commits";
-import { commitChanges, fileDiffText, reposOf, taskCommits } from "./git";
+import { commitChanges, commitMessage, fileDiffText, reposOf, taskCommits } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
@@ -183,6 +183,7 @@ export class LensPanel {
     const dir = repo ? path.join(this.base, repo) : this.base;
     const note = this.noteFor(sha);
     const changes = await commitChanges(dir, sha);
+    const msg = await commitMessage(dir, sha);
     const key = (p: string, s?: string) => `${p}#${s ?? ""}`;
     const why = new Map((note?.changes ?? []).map((c) => [key(c.path, c.symbol), c]));
     const short = sha.slice(0, 7);
@@ -190,6 +191,7 @@ export class LensPanel {
       sha, short, repo,
       subject: this.commitList.find((c) => c.sha === sha)?.subject ?? note?.subject ?? "",
       why: note?.why ? md.renderInline(note.why) : "",
+      message: msg.body.map((p) => escapeHtml(p)), trailers: msg.trailers,
       changes: changes.map((c) => {
         const n = why.get(key(c.path, c.symbol));
         const tile = n?.tile && this.lens?.byId.get(n.tile);
