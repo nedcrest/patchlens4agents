@@ -294,7 +294,9 @@ function tileEl(t: ViewTile, depth: number): HTMLElement {
       () => { select(t.id); send({ type: "open", id: t.id }); }));
     bar.appendChild(button("Where ⌖", "Show where this lives in the project tree", () => select(t.id, true), "quiet"));
   }
+  if (t.status === "proposed") bar.appendChild(commentButton(t.id));
   if (bar.childNodes.length) box.appendChild(bar);
+  if (t.status === "proposed") box.appendChild(commentsEl(t.id, "plan", `${t.title}${t.where ? " — " + t.where : ""}`));
 
   if (t.hasCode && state.code.includes(t.id)) box.appendChild(codeEl(t.id));
 
@@ -313,7 +315,7 @@ function tileEl(t: ViewTile, depth: number): HTMLElement {
   box.addEventListener("click", (e) => {
     // Clicks on the tile's own surface open it; selecting text does not.
     if ((e.target as HTMLElement).closest(".tile") !== box) return;
-    if ((e.target as HTMLElement).closest("button, a, .code, .details, .change")) return;
+    if ((e.target as HTMLElement).closest("button, a, .code, .details, .change, .comments")) return;
     if (window.getSelection()?.toString()) return;
     if (expandable) toggleTile(t.id);
     else if (t.hasCode) toggleCode(t.id);
@@ -580,6 +582,8 @@ function stripEl(): HTMLElement {
   const waits = [st?.push.state === "waiting" && pending.length ? "push" : "", st?.pr?.state === "waiting" ? "the PR" : "",
     st?.push.state === "stale" ? "push again (new commits since you approved)" : "", st?.pr?.state === "stale" ? "the PR again" : ""].filter(Boolean);
   if (waits.length) wrap.appendChild(el("div", "st-turn", `The agent waits for your approval: ${waits.join(", ")}`));
+  const open = (lens?.inputs ?? []).filter((x) => x.status === "open").length;
+  if (open) wrap.appendChild(el("div", "st-note", `💬 ${open} comment${open === 1 ? "" : "s"} wait${open === 1 ? "s" : ""} for the agent to read`));
   return wrap;
 }
 
@@ -789,8 +793,58 @@ function changeEl(ch: ViewChange, withCommit: boolean, shared?: string): HTMLEle
       () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined })));
   }
   bar.appendChild(button("Where ⌖", "Show where this change lives in the project tree", () => select(ch.id, true), "quiet"));
+  if (ch.sha === "staged") bar.appendChild(commentButton(ch.id));
   box.appendChild(bar);
+  if (ch.sha === "staged") box.appendChild(commentsEl(ch.id, "precommit", `${ch.file}${ch.symbol ? " › " + ch.symbol : ""}`));
   return box;
+}
+
+// ─────────────────────────────── comments ───────────────────────────────
+//
+// His comments to the agent, where a change can still change: on proposed
+// tiles (the plan) and on pre-commit changes. A commit is history — no
+// comments there (his point, 2026-12-10). The agent reads them with
+// `patchlens inputs` and answers; the answer shows under the comment.
+
+/** Text being typed, by target, so a redraw does not lose it. */
+const drafts = new Map<string, string>();
+let commenting = "";
+
+function commentsEl(target: string, phase: "plan" | "precommit", where: string): HTMLElement {
+  const box = el("div", "comments");
+  for (const x of (lens?.inputs ?? []).filter((i) => i.target === target)) {
+    const c = el("div", `comment c-${x.status}`);
+    const words = { open: "open — the agent has not read it", seen: "the agent has read it", done: "done" }[x.status];
+    c.appendChild(el("span", "c-status", x.status === "done" ? "✓" : x.status === "seen" ? "👁" : "●"));
+    c.appendChild(el("span", "c-text", x.text));
+    c.appendChild(el("span", "c-state", words));
+    if (x.reply) c.appendChild(el("div", "c-reply", `↳ ${x.reply}`));
+    box.appendChild(c);
+  }
+  if (commenting === target) {
+    const ta = el("textarea", "c-input");
+    ta.placeholder = "A comment for the agent about this — it reads it before its next step";
+    ta.value = drafts.get(target) ?? "";
+    ta.addEventListener("input", () => drafts.set(target, ta.value));
+    ta.addEventListener("click", (e) => e.stopPropagation());
+    box.appendChild(ta);
+    const bar = el("div", "bar");
+    bar.appendChild(button("Send to the agent", "Adds it to the lens; the agent reads open comments with patchlens inputs", () => {
+      const text = (drafts.get(target) ?? "").trim();
+      if (!text) return;
+      send({ type: "comment", phase, target, where, text });
+      drafts.delete(target);
+      commenting = "";
+    }, "on"));
+    bar.appendChild(button("Cancel", "", () => { commenting = ""; renderMain(); }, "quiet"));
+    box.appendChild(bar);
+    setTimeout(() => ta.focus(), 0);
+  }
+  return box;
+}
+
+function commentButton(target: string): HTMLButtonElement {
+  return button("Comment", "Say something to the agent about this", () => { commenting = target; renderMain(); }, "quiet");
 }
 
 // ─────────────────────────────── the diff drawer ───────────────────────────────

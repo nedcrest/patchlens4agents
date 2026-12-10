@@ -276,3 +276,14 @@ details.group > summary .chip.link { margin-left: auto; }
 .approval-commits { font-family: var(--mono); margin: 4px 0; }
 .approve-btn { font-size: 1em; padding: 4px 16px; background: var(--vscode-button-background, #0e639c) !important; color: var(--vscode-button-foreground, #fff) !important; }
 .pr-body { font-size: 1.15em; max-width: 120ch; }
+
+/* ─── comments to the agent ─── */
+.comments { margin-top: 8px; cursor: text; }
+.comment { border-left: 3px solid var(--vscode-textLink-foreground); padding: 4px 8px; margin: 6px 0; background: color-mix(in srgb, var(--vscode-textLink-foreground) 7%, transparent); border-radius: 0 6px 6px 0; }
+.comment.c-done { border-left-color: hsl(140 50% 45%); opacity: .8; }
+.c-status { margin-right: 6px; }
+.c-text { font-size: 1.15em; }
+.c-state { display: block; font-size: .8em; color: var(--muted); }
+.c-reply { margin-top: 4px; font-size: 1.1em; color: var(--muted); }
+.c-input { width: 100%; min-height: 4.5em; margin-top: 6px; font: inherit; font-size: 1.1em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 4px; padding: 6px; }
+.st-note { margin-top: 4px; color: var(--vscode-textLink-foreground); }

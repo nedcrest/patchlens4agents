@@ -78,5 +78,6 @@ list("");
     stages.pr = { ...verdict("pr", true), title: first.replace(/^#\s*/, ""), html: new MarkdownIt().render(rest.join("\n")), base: "the default branch" };
   } catch { /* none */ }
   (view as any).stages = stages;
+  (view as any).inputs = [];
   writeFileSync(out, "window.__DATA__ = " + JSON.stringify({ view, dirs, outs, commitViews, diffs }) + ";");
 })();

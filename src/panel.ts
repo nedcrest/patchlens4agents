@@ -18,6 +18,7 @@ import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
 import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
 import { addApproval, judge, readApprovals } from "./approvals";
+import { addInput, readInputs } from "./inputs";
 import { parseNote } from "./commits";
 import { missingWhys, readNotes, type ReadNote } from "./commits";
 import { commitChanges, commitMessage, fileDiffText, headsOf, lensCommits, pushTarget, reposOf } from "./git";
@@ -129,6 +130,7 @@ export class LensPanel {
     const view = this.view(this.lens);
     view.touched = await this.touched(this.lens);
     view.commits = await this.commits(this.lens).catch(() => []);
+    view.inputs = await readInputs(this.lensDir);
     view.stages = await this.stages(this.lens, view.commits).catch(() => ({ push: { state: "none" as const, why: "", target: "", commits: [] } }));
     this.post({ type: "lens", lens: view, gen });
   }
@@ -157,7 +159,7 @@ export class LensPanel {
       groups: lens.groups.map(group), problems: lens.problems,
       file: this.uri.fsPath, tileCount: lens.byId.size,
       baseName: path.basename(this.base), touched: [], groupTitles: lens.groups.map((g) => g.title), commits: [],
-      stages: { push: { state: "none", why: "", target: "", commits: [] } },
+      stages: { push: { state: "none", why: "", target: "", commits: [] } }, inputs: [],
     };
   }
 
@@ -326,6 +328,11 @@ export class LensPanel {
       case "openAt": return this.openAt(m.path, m.line, m.end);
       case "commit": return m.sha === "staged" ? this.sendStaged(m.gen) : this.sendCommit(m.repo, m.sha, m.gen);
       case "approve": return this.approve(m.kind);
+      case "comment": {
+        if (!m.text.trim()) return;
+        await addInput(this.lensDir, { phase: m.phase, target: m.target, where: m.where, text: m.text.trim() });
+        return this.load();
+      }
       case "diff": return this.sendDiff(m);
       case "code": return this.sendCode(m.id, m.gen);
       case "open": return this.openInEditor(m.id);

@@ -22,6 +22,7 @@ import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
 import { judge, readApprovals } from "./approvals";
+import { readInputs, updateInput } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { commitChanges, commitMessage, currentBranch, headsOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
@@ -44,6 +45,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
+  patchlens inputs [--all]                 his comments in the lens (open ones); read them before each step
+  patchlens inputs seen|done <id> [--reply "…"]   mark one, with the answer he will read under it
   patchlens pr-draft [--force]             write lens/pr.md from the lens and the notes: the PR text he will approve
   patchlens approved push | pr             whether he approved the push / the PR in the lens, for exactly the
                                            HEADs there are now (exit 0); a commit after approving makes it stale.
@@ -67,6 +70,7 @@ async function main(argv: string[]): Promise<number> {
     case "precommit": return precommit(args);
     case "approved": return approved(args);
     case "pr-draft": return prDraft(args);
+    case "inputs": return inputsCmd(args);
     case "hooks": return hooksCmd(args);
     case "hook": return hook(args);
     case undefined: case "help": case "--help": case "-h":
@@ -431,6 +435,33 @@ async function prDraft(args: Args): Promise<number> {
   return 0;
 }
 
+/**
+ * `patchlens inputs [--all]`: his comments in the lens — open ones by default.
+ * `patchlens inputs seen|done <id> [--reply "…"]`: mark one, with an answer he
+ * will read under his comment. Read them before each step on a task.
+ */
+async function inputsCmd(args: Args): Promise<number> {
+  const dir = await lensDirFor(args);
+  if (!dir) { console.error(NO_LENS); return 2; }
+  const [, sub, id] = args._;
+  if (sub === "seen" || sub === "done") {
+    if (!id) { console.error(`usage: patchlens inputs ${sub} <id> [--reply "…"]`); return 2; }
+    const ok = await updateInput(dir, id, sub, typeof args.reply === "string" ? args.reply : undefined);
+    if (!ok) { console.error(`no comment '${id}'`); return 1; }
+    console.log(`${id}: ${sub}`);
+    return 0;
+  }
+  const all = await readInputs(dir);
+  const shown = args.all === "true" ? all : all.filter((x) => x.status === "open");
+  if (!shown.length) { console.log(args.all === "true" ? "no comments" : "no open comments"); return 0; }
+  for (const x of shown) {
+    console.log(`${x.status === "open" ? yellow("●") : dim("○")} ${x.id}  ${dim(x.phase + " · " + x.where)}`);
+    console.log(`    ${x.text}`);
+    if (x.reply) console.log(dim(`    ↳ ${x.reply}`));
+  }
+  return 0;
+}
+
 // ─────────────────────────────── hooks ───────────────────────────────
 //
 // Git hooks that remind and never block (decided with him, 2026-12-10): every
@@ -496,6 +527,8 @@ async function hook(args: Args): Promise<number> {
         if (t) hit.add(t.title); else outside.push(`${c.path}${c.symbol ? " › " + c.symbol : ""}`);
       }
       say(`staged ${staged.length} change${staged.length === 1 ? "" : "s"}${hit.size ? `; touches ${[...hit].join(", ")}` : ""}`);
+      const open = (await readInputs(dir)).filter((x) => x.status === "open");
+      if (open.length) say(`${open.length} comment${open.length === 1 ? "" : "s"} from him still open: patchlens inputs`);
       if (outside.length) say(`not in the lens: ${outside.slice(0, 5).join("; ")}${outside.length > 5 ? "; …" : ""}`);
     } else if (name === "post-commit") {
       const short = (await promisify(execFile)("git", ["-C", repo, "rev-parse", "--short", "HEAD"])).stdout.trim();

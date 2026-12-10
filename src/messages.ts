@@ -6,6 +6,8 @@
 // echoes it, and the tab drops replies for another version.
 
 import type { OutlineNode } from "./resolve/symbols";
+import type { Input } from "./inputs";
+export type { Input } from "./inputs";
 
 /** What the tab draws. Markdown is already HTML; nothing here is code yet. */
 export interface ViewTile {
@@ -30,6 +32,8 @@ export interface ViewLens {
   commits: ViewCommit[];
   /** Where the task stands, for the timeline strip. */
   stages: Stages;
+  /** His comments to the agent, with their state and the agent's replies. */
+  inputs: Input[];
 }
 
 export interface Entry { name: string; dir: boolean }
@@ -80,6 +84,7 @@ export type ToHost =
   | { type: "openAt"; path: string; line?: number; end?: number }
   | { type: "commit"; repo: string; sha: string; gen: number }
   | { type: "approve"; kind: "push" | "pr" }
+  | { type: "comment"; phase: "plan" | "precommit"; target: string; where: string; text: string }
   | { type: "diff"; key: string; repo: string; sha: string; path: string; start?: number; end?: number; gen: number };
 
 export interface CodeReply {
