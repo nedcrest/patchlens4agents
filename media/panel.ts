@@ -561,8 +561,10 @@ function stripEl(): HTMLElement {
   if (st?.precommit) {
     arrow();
     const p = st.precommit;
-    stage("◌", `Pre-commit · ${p.changes}${p.missing ? ` · ${p.missing} why missing` : ""}`,
-      "Staged, not committed yet: the agent's whys, before the commit — the place to comment", "staged", "s-pre");
+    const a = p.state === "approved" ? " · ✓ approved" : p.state === "stale" ? " · ↻ approve again" : " · your approval";
+    stage("◌", `Pre-commit · ${p.changes}${p.missing ? ` · ${p.missing} why missing` : ""}${a}`,
+      "Staged, not committed yet: the agent's whys, before the commit — the place to comment and to approve the commit", "staged",
+      `s-pre${p.state === "waiting" || p.state === "stale" ? " s-pre-waiting" : ""}`);
   }
   const approval = (s: string) => (s === "approved" ? { icon: "✓", cls: "s-approved", say: "approved" }
     : s === "stale" ? { icon: "↻", cls: "s-stale", say: "approval outdated" }
@@ -580,7 +582,7 @@ function stripEl(): HTMLElement {
   }
   wrap.appendChild(box);
   // "Your turn", in words (takeaway 7).
-  const waits = [st?.push.state === "waiting" && pending.length ? "push" : "", st?.pr?.state === "waiting" ? "the PR" : "",
+  const waits = [st?.precommit && st.precommit.state !== "approved" ? "the commit" : "", st?.push.state === "waiting" && pending.length ? "push" : "", st?.pr?.state === "waiting" ? "the PR" : "",
     st?.push.state === "stale" ? "push again (new commits since you approved)" : "", st?.pr?.state === "stale" ? "the PR again" : ""].filter(Boolean);
   if (waits.length) wrap.appendChild(el("div", "st-turn", `The agent waits for your approval: ${waits.join(", ")}`));
   const open = (lens?.inputs ?? []).filter((x) => x.status === "open").length;
@@ -599,7 +601,7 @@ function stagedCommit(): ViewCommit {
  * approved, says the state in words, and records his approval for the agent.
  * The agent pushes / opens the PR; PatchLens never does.
  */
-function approvalEl(kind: "push" | "pr", st: { state: string; why: string }, what: HTMLElement): HTMLElement {
+function approvalEl(kind: "commit" | "push" | "pr", st: { state: string; why: string }, what: HTMLElement): HTMLElement {
   const box = el("section", `approval a-${st.state}`);
   const head = el("div", "approval-head");
   const words: Record<string, string> = {
@@ -608,12 +610,12 @@ function approvalEl(kind: "push" | "pr", st: { state: string; why: string }, wha
     stale: `Approval outdated — ${st.why}. Look again and approve.`,
     none: "Nothing to approve yet.",
   };
-  head.appendChild(el("b", undefined, kind === "push" ? "Push" : "Pull request (draft)"));
+  head.appendChild(el("b", undefined, { commit: "Commit", push: "Push", pr: "Pull request (draft)" }[kind]));
   head.appendChild(el("span", "approval-state", words[st.state] ?? st.why));
   box.appendChild(head);
   box.appendChild(what);
   if (st.state === "waiting" || st.state === "stale") {
-    const b = button(kind === "push" ? "Approve push" : "Approve PR (draft)",
+    const b = button({ commit: "Approve commit", push: "Approve push", pr: "Approve PR (draft)" }[kind],
       "Records your approval of exactly this; the agent acts on it", () => send({ type: "approve", kind }), "on approve-btn");
     box.appendChild(b);
   }
@@ -658,6 +660,12 @@ function renderCommitView(main: HTMLElement): void {
     head.appendChild(msg);
   }
   main.appendChild(head);
+  // The commit waits for him: approve exactly what is staged.
+  if (c.sha === "staged" && lens.stages.precommit) {
+    const what = el("div", "approval-what");
+    what.appendChild(el("div", "label", `${lens.stages.precommit.changes} staged changes, with the whys below — any change to what is staged makes the approval stale`));
+    main.appendChild(approvalEl("commit", lens.stages.precommit, what));
+  }
   if (!data) { main.appendChild(el("p", "pending", "Reading the commit…")); return; }
   // One group per file, in the commit's order.
   const files = new Map<string, ViewChange[]>();

@@ -248,6 +248,16 @@ export async function headsOf(base: string, repos: string[]): Promise<Record<str
   return heads;
 }
 
+/** Each task repository's staged tree (git write-tree): what an approval of a commit names. */
+export async function indexOf(base: string, repos: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const r of await reposOf(base, repos)) {
+    const t = (await gitOk(r.dir, ["write-tree"]))?.trim();
+    if (t) out[r.name] = t;
+  }
+  return out;
+}
+
 /** Where a push goes: the branch and its upstream (or "origin/<branch>" to be). */
 export async function pushTarget(repo: string): Promise<{ branch: string; upstream: string }> {
   const branch = (await currentBranch(repo)) ?? "HEAD";

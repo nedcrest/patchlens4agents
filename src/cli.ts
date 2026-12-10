@@ -24,7 +24,7 @@ import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./len
 import { judge, readApprovals } from "./approvals";
 import { readInputs, updateInput } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
-import { commitChanges, commitMessage, currentBranch, headsOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
+import { commitChanges, commitMessage, currentBranch, headsOf, indexOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -48,8 +48,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens inputs [--all]                 his comments in the lens (open ones); read them before each step
   patchlens inputs seen|done <id> [--reply "…"]   mark one, with the answer he will read under it
   patchlens pr-draft [--force]             write lens/pr.md from the lens and the notes: the PR text he will approve
-  patchlens approved push | pr             whether he approved the push / the PR in the lens, for exactly the
-                                           HEADs there are now (exit 0); a commit after approving makes it stale.
+  patchlens approved commit | push | pr    whether he approved, in the lens, exactly what is there now (exit 0):
+                                           the staged changes / the HEADs / the PR text; any change makes it stale.
                                            There is no 'approve' command: only he approves, in the tab
   patchlens hooks install | uninstall      git hooks in this repository that remind (staged changes vs the lens,
                                            commits without a note, whys owed before a push) and never block
@@ -382,14 +382,19 @@ async function precommitWhys(dir: string): Promise<CommitNote | undefined> {
  */
 async function approved(args: Args): Promise<number> {
   const kind = args._[1];
-  if (kind !== "push" && kind !== "pr") { console.error("usage: patchlens approved push | pr"); return 2; }
+  if (kind !== "commit" && kind !== "push" && kind !== "pr") { console.error("usage: patchlens approved commit | push | pr"); return 2; }
   const dir = await lensDirFor(args);
   const loaded = dir && await loadLensIn(dir);
   if (!dir || !loaded) { console.error(NO_LENS); return 2; }
-  const v = judge(await readApprovals(dir), kind, await headsOf(loaded.base, loaded.lens.repos));
+  const now = {
+    index: kind === "commit" ? await indexOf(loaded.base, loaded.lens.repos) : undefined,
+    text: kind === "pr" ? await fs.readFile(path.join(dir, "pr.md"), "utf8").catch(() => undefined) : undefined,
+  };
+  const v = judge(await readApprovals(dir), kind, await headsOf(loaded.base, loaded.lens.repos), now);
   console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);
   if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
-  if (!v.ok) console.log(dim(`  ask him to look at "${kind === "push" ? "Before push" : "PR"}" in the lens and approve — do not ${kind === "push" ? "push" : "open the PR"} before`));
+  const stage = { commit: ["Pre-commit", "commit"], push: ["Before push", "push"], pr: ["PR", "open the PR"] }[kind];
+  if (!v.ok) console.log(dim(`  ask him to look at "${stage[0]}" in the lens and approve — do not ${stage[1]} before`));
   return v.ok ? 0 : 1;
 }
 

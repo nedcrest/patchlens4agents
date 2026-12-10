@@ -12,7 +12,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
-export type ApprovalKind = "push" | "pr";
+export type ApprovalKind = "commit" | "push" | "pr";
 
 export interface Approval {
   kind: ApprovalKind;
@@ -24,6 +24,8 @@ export interface Approval {
   commits: string[];
   /** For "pr": the PR text he approved, as it was. */
   text?: string;
+  /** For "commit": each repository's staged tree (git write-tree) — what he saw staged. */
+  index?: Record<string, string>;
 }
 
 const FILE = "approvals.jsonl";
@@ -36,7 +38,7 @@ export async function readApprovals(lensDir: string): Promise<Approval[]> {
     if (!line.trim()) continue;
     try {
       const a = JSON.parse(line) as Approval;
-      if ((a.kind === "push" || a.kind === "pr") && a.heads && typeof a.heads === "object") out.push(a);
+      if ((a.kind === "commit" || a.kind === "push" || a.kind === "pr") && a.heads && typeof a.heads === "object") out.push(a);
     } catch { /* a torn line from a crash: skip it */ }
   }
   return out;
@@ -54,7 +56,10 @@ export interface Verdict { ok: boolean; why: string; approval?: Approval }
  * repository he approved is still at the HEAD he saw, and no repository of
  * the task has moved on without him.
  */
-export function judge(approvals: Approval[], kind: ApprovalKind, heads: Record<string, string>): Verdict {
+export function judge(
+  approvals: Approval[], kind: ApprovalKind, heads: Record<string, string>,
+  now: { index?: Record<string, string>; text?: string } = {},
+): Verdict {
   const latest = approvals.filter((a) => a.kind === kind).pop();
   if (!latest) return { ok: false, why: `not approved: he has not pressed "Approve ${kind}" in the lens yet` };
   for (const [repo, head] of Object.entries(heads)) {
@@ -64,6 +69,16 @@ export function judge(approvals: Approval[], kind: ApprovalKind, heads: Record<s
     if (!head.startsWith(seen) && !seen.startsWith(head)) {
       return { ok: false, why: `stale: ${name} moved on after he approved (approved ${seen.slice(0, 7)}, now ${head.slice(0, 7)})`, approval: latest };
     }
+  }
+  // A commit approval is for exactly what was staged; a PR approval for
+  // exactly the text he read.
+  if (kind === "commit" && now.index) {
+    for (const [repo, tree] of Object.entries(now.index)) {
+      if (latest.index?.[repo] !== tree) return { ok: false, why: `stale: what is staged in ${repo || "the repository"} changed after he approved`, approval: latest };
+    }
+  }
+  if (kind === "pr" && now.text !== undefined && latest.text !== undefined && latest.text !== now.text) {
+    return { ok: false, why: "stale: the PR text changed after he approved", approval: latest };
   }
   return { ok: true, why: `approved ${latest.at}`, approval: latest };
 }

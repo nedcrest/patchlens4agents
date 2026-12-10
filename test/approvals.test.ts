@@ -20,3 +20,14 @@ test("a torn line is skipped, not fatal", async () => {
   writeFileSync(path.join(dir, "approvals.jsonl"), '{"kind":"push","at":"x","heads":{"":"abc"},"commits":[]}\n{"kind":"pu');
   assert.equal((await readApprovals(dir)).length, 1);
 });
+
+test("a commit approval is for exactly what was staged; a PR approval for exactly the text", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "patchlens-appr-"));
+  await addApproval(dir, { kind: "commit", at: "t", heads: { "": "aaa" }, commits: [], index: { "": "tree1" } });
+  await addApproval(dir, { kind: "pr", at: "t", heads: { "": "aaa" }, commits: [], text: "# Title\nbody" });
+  const all = await readApprovals(dir);
+  assert.equal(judge(all, "commit", { "": "aaa" }, { index: { "": "tree1" } }).ok, true);
+  assert.match(judge(all, "commit", { "": "aaa" }, { index: { "": "tree2" } }).why, /staged in the repository changed/);
+  assert.equal(judge(all, "pr", { "": "aaa" }, { text: "# Title\nbody" }).ok, true);
+  assert.match(judge(all, "pr", { "": "aaa" }, { text: "# Title\nbody, edited" }).why, /PR text changed/);
+});

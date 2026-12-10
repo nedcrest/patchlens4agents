@@ -178,3 +178,26 @@ test("precommit: whys written before the commit move into its note", () => {
   assert.match(noteText, /why: f returns two for the pair count/);
   assert.ok(!existsSync(preFile), "the pre-commit file is gone once committed");
 });
+
+test("approved commit: the CLI judges his approval against the staged tree", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-ac-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const lensDir = path.join(base, ".analysis/T-3-x/lens");
+  mkdirSync(lensDir, { recursive: true });
+  writeFileSync(path.join(lensDir, "analysis.yaml"), head + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n");
+  g("add", "x.py");
+  const run3 = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", ".analysis/T-3-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.equal(run3("approved", "commit").status, 1);                       // not approved yet
+  const tree = g("write-tree").stdout.trim(), headSha = g("rev-parse", "HEAD").stdout.trim();
+  writeFileSync(path.join(lensDir, "approvals.jsonl"), JSON.stringify({ kind: "commit", at: "t", heads: { "": headSha }, commits: [], index: { "": tree } }) + "\n");
+  assert.equal(run3("approved", "commit").status, 0);                       // exactly what he saw
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 3\n");
+  g("add", "x.py");
+  const after = run3("approved", "commit");
+  assert.equal(after.status, 1);                                            // staged something else
+  assert.match(after.stdout, /staged .* changed after he approved/);
+});

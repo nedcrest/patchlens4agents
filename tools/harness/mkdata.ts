@@ -67,7 +67,7 @@ list("");
   try {
     const pre = parseNote(readFileSync(path.join(lensDir, "precommit.yaml"), "utf8")).note;
     if (pre?.changes.length) {
-      stages.precommit = { changes: pre.changes.length, missing: pre.changes.filter((c) => !c.why).length + (pre.why ? 0 : 1) };
+      stages.precommit = { changes: pre.changes.length, missing: pre.changes.filter((c) => !c.why).length + (pre.why ? 0 : 1), ...verdict("commit" as any, true) };
       commitViews.staged = { sha: "staged", short: "staged", repo: "", subject: "Staged", why: pre.why, message: [], trailers: [],
         changes: pre.changes.map((c) => ({ id: `chg:staged:${c.path}#${c.symbol ?? ""}`, sha: "staged", short: "staged", repo: "", file: c.path, path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed, why: c.why })) };
     }

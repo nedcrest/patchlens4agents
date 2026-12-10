@@ -290,3 +290,4 @@ details.group > summary .chip.link { margin-left: auto; }
 .tree-levels { display: flex; gap: 4px; padding: 0 6px 8px; }
 .tree-levels .btn { font-size: .65em; }
 .tree-levels .btn.on { color: var(--vscode-button-foreground, #fff); background: var(--vscode-button-background, #0e639c); border-color: transparent; }
+.strip-btn.s-pre-waiting { font-weight: 600; box-shadow: inset 0 0 0 999px hsl(140 50% 40% / .18); }

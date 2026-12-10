@@ -21,7 +21,7 @@ import { addApproval, judge, readApprovals } from "./approvals";
 import { addInput, readInputs } from "./inputs";
 import { parseNote } from "./commits";
 import { missingWhys, readNotes, type ReadNote } from "./commits";
-import { commitChanges, commitMessage, fileDiffText, headsOf, lensCommits, pushTarget, reposOf } from "./git";
+import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, pushTarget, reposOf } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
@@ -211,8 +211,10 @@ export class LensPanel {
     const dir = this.lensDir;
     const approvals = await readApprovals(dir);
     const heads = await headsOf(this.base, lens.repos);
-    const state = (kind: "push" | "pr", needed: boolean): { state: ApprovalState; why: string } => {
-      const v = judge(approvals, kind, heads);
+    const index = await indexOf(this.base, lens.repos);
+    const prText = await fs.readFile(path.join(dir, "pr.md"), "utf8").catch(() => undefined);
+    const state = (kind: "commit" | "push" | "pr", needed: boolean): { state: ApprovalState; why: string } => {
+      const v = judge(approvals, kind, heads, { index: kind === "commit" ? index : undefined, text: kind === "pr" ? prText : undefined });
       if (v.ok) return { state: "approved", why: v.why };
       if (v.approval) return { state: "stale", why: v.why };
       return { state: needed ? "waiting" : "none", why: needed ? "the agent waits for your approval" : "" };
@@ -225,7 +227,7 @@ export class LensPanel {
     };
     try {
       const pre = parseNote(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8")).note;
-      if (pre?.changes.length) stages.precommit = { changes: pre.changes.length, missing: missingWhys(pre).length };
+      if (pre?.changes.length) stages.precommit = { changes: pre.changes.length, missing: missingWhys(pre).length, ...state("commit", true) };
     } catch { /* nothing staged for review */ }
     try {
       const pr = await fs.readFile(path.join(dir, "pr.md"), "utf8");
@@ -237,13 +239,14 @@ export class LensPanel {
 
   /** He pressed "Approve": record exactly what he saw — the HEADs, the commits,
    *  the PR text. The agent acts on it; PatchLens never pushes. */
-  private async approve(kind: "push" | "pr"): Promise<void> {
+  private async approve(kind: "commit" | "push" | "pr"): Promise<void> {
     if (!this.lens) return;
     const heads = await headsOf(this.base, this.lens.repos);
+    const index = kind === "commit" ? await indexOf(this.base, this.lens.repos) : undefined;
     const commits = this.commitList.filter((c) => !c.pushed).map((c) => c.short);
     let text: string | undefined;
     if (kind === "pr") text = await fs.readFile(path.join(this.lensDir, "pr.md"), "utf8").catch(() => undefined);
-    await addApproval(this.lensDir, { kind, at: new Date().toISOString(), heads, commits, text });
+    await addApproval(this.lensDir, { kind, at: new Date().toISOString(), heads, commits, text, index });
     await this.load();
   }
 
