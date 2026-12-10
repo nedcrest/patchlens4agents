@@ -300,3 +300,34 @@ test("python audit: strings inside brackets, bare annotations, unicode, shallowe
   assert.deepEqual(shape(outline(src, "python")).filter((l) => !l.startsWith("  ")),
     ["constant QUERY 1-3", "class Repo 5-13", "function run 15-16", "function get 18-19", "function get 20-21", "function get 22-23", "function ф 25-26"]);
 });
+
+test("sql/jinja audit: escaped quotes, names in comments, nested blocks", () => {
+  const sql = [
+    "{# note: renamed as (see below) #}",          // 1
+    "with cleaned as (",                            // 2
+    "  select regexp_replace(x, '\\'', '') as y",  // 3
+    "  from src  -- final as ( not here",           // 4
+    "),",                                           // 5
+    "/* renamed as (",                              // 6
+    "   still a comment ) */",                      // 7
+    "renamed as (",                                 // 8
+    "  select y from cleaned",                      // 9
+    ")",                                            // 10
+    "select * from renamed",                        // 11
+  ].join("\n");
+  assert.equal(at(findSymbol(sql, "sql", "cleaned")), "2-5");
+  assert.equal(at(findSymbol(sql, "sql", "renamed")), "8-10");
+  assert.equal(at(findSymbol(sql, "sql", "final")), "none");
+  assert.deepEqual(shape(outline(sql, "sql")), ["cte cleaned 2-5", "cte renamed 8-10"]);
+
+  const html = "{% block content %}\n<div>\n{% block inner %}\nx\n{% endblock %}\n</div>\n{% endblock %}\n";
+  assert.equal(at(findSymbol(html, "template", "content")), "1-7");
+  assert.equal(at(findSymbol(html, "template", "inner")), "3-5");
+});
+
+test("kotlin: a quoted label is a DSL block, not a declaration of the same name", () => {
+  const kt = 'val orders = loadOrders()\nif (orders.isEmpty()) {\n  return\n}\nreport("weekly") {\n  table("orders") {\n    column("id")\n  }\n}\n';
+  assert.equal(at(findSymbol(kt, "kotlin", '"orders"')), "6-8");
+  assert.equal(at(findSymbol(kt, "kotlin", '"weekly"."orders"')), "6-8");
+  assert.equal(at(findSymbol(kt, "kotlin", "orders")), "1-1");
+});

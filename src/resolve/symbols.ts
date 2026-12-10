@@ -42,27 +42,31 @@ export function findSymbol(text: string, lang: Lang, symbol: string): Block | un
   }
 }
 
-/** `a.b.c`, but a quoted DSL label like `"orders.v2"` stays one part. */
-function splitSymbol(s: string): string[] {
-  const out: string[] = [];
+interface Part { name: string; quoted: boolean }
+
+/** `a.b.c`, but a quoted DSL label like `"orders.v2"` stays one part, and
+ *  remembers it was quoted: it names a block label, not a declaration. */
+function splitSymbol(s: string): Part[] {
+  const out: Part[] = [];
   for (const m of s.trim().matchAll(/"([^"]*)"|'([^']*)'|([^.]+)/g)) {
-    const part = (m[1] ?? m[2] ?? m[3] ?? "").trim();
-    if (part) out.push(part);
+    const quoted = m[3] === undefined;
+    const name = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+    if (name) out.push({ name, quoted });
   }
   return out;
 }
 
 interface Hit extends Block { indent: number; decl?: number }
 
-type Finder = (lines: string[], name: string, within: Block, parentIndent: number) => Hit | undefined;
+type Finder = (lines: string[], name: string, within: Block, parentIndent: number, quoted?: boolean) => Hit | undefined;
 
 /** Resolve each part of a dotted name inside the block of the part before. */
-function nested(lines: string[], parts: string[], find: Finder): Block | undefined {
+function nested(lines: string[], parts: Part[], find: Finder): Block | undefined {
   let within: Block = { start: 0, end: lines.length - 1 };
   let indent = -1;
   let found: Block | undefined;
   for (let i = 0; i < parts.length; i++) {
-    const hit = find(lines, parts[i], within, indent);
+    const hit = find(lines, parts[i].name, within, indent, parts[i].quoted);
     if (!hit) return undefined;
     found = { start: hit.start, end: hit.end };
     // The next part is searched below the declaration line of this one.
@@ -184,9 +188,12 @@ function tripleAfter(line: string, open: string): string {
 
 // ──────────────────────── Kotlin and brace languages ────────────────────────
 
-const findBrace: Finder = (lines, name, within): Hit | undefined => {
+const findBrace: Finder = (lines, name, within, _indent, quoted): Hit | undefined => {
   const n = esc(name);
+  // A quoted name is a block label first: `table("orders") {`, not `val orders`.
+  const label = new RegExp(`(?:"${n}"|'${n}')[^{}]*\\{`);
   const tries: RegExp[] = [
+    ...(quoted ? [label] : []),
     // A declaration: `class X`, `fun X(`, `fun String.X(`, `val X`, `object X`, `function X(`.
     new RegExp(`\\b(?:class|interface|object|fun|val|var|typealias|function|enum|struct|type|trait|def|func)\\s+(?:<[^>]*>\\s*)?(?:[\\w<>?,. ]+\\.)?${n}\\b`),
     // A method in a class body: `  async login(…) {`, `public void login(…)`.
@@ -264,15 +271,59 @@ function nextCode(lines: string[], from: number, limit: number): number | undefi
 
 // ─────────────────────────────── SQL / Jinja ───────────────────────────────
 
+/**
+ * The lines with SQL and Jinja comments blanked out (`--`, slash-star blocks,
+ * `{# #}`), columns kept, so a CTE name inside a comment is not a CTE and a
+ * parenthesis inside one does not count. Strings are respected, with `\'`
+ * escapes and doubled `''`.
+ */
+function maskSql(lines: string[]): string[] {
+  let block = "";   // "*/" or "#}" while inside a multi-line comment
+  return lines.map((s) => {
+    const out = s.split("");
+    let q = "";
+    for (let j = 0; j < s.length; j++) {
+      const c = s[j], c2 = s.slice(j, j + 2);
+      if (block) {
+        if (c2 === block) { out[j] = out[j + 1] = " "; j++; block = ""; } else out[j] = " ";
+        continue;
+      }
+      if (q) {
+        if (c === "\\") j++;
+        else if (c === q) q = "";
+        continue;
+      }
+      if (c2 === "--") { for (let k = j; k < s.length; k++) out[k] = " "; break; }
+      if (c2 === "/*" || c2 === "{#") { block = c2 === "/*" ? "*/" : "#}"; out[j] = out[j + 1] = " "; j++; continue; }
+      if (c === "'" || c === '"') q = c;
+    }
+    return out.join("");
+  });
+}
+
 /** A CTE (`name as (`) or a Jinja block (`{% macro name(` … `{% endmacro %}`). */
-function findSql(lines: string[], name: string, within: Block): Block | undefined {
+function findSql(raw: string[], name: string, within: Block): Block | undefined {
+  const lines = maskSql(raw);
   const n = esc(name);
   const tag = new RegExp(`\\{%-?\\s*(macro|test|materialization|snapshot|docs|block|call)\\s+${n}\\b`, "i");
   for (let i = within.start; i <= within.end; i++) {
     const m = tag.exec(lines[i]);
     if (!m) continue;
-    const close = new RegExp(`\\{%-?\\s*end${m[1]}\\b`, "i");
-    for (let j = i; j <= within.end; j++) if (close.test(lines[j])) return { start: i, end: j };
+    // Blocks nest (`{% block content %}` around `{% block inner %}`): count them.
+    const open = new RegExp(`\\{%-?\\s*${m[1]}\\b`, "gi");
+    const close = new RegExp(`\\{%-?\\s*end${m[1]}\\b`, "gi");
+    let depth = 0;
+    for (let j = i; j <= within.end; j++) {
+      const from = j === i ? m.index : 0;
+      const tail = lines[j].slice(from);
+      const events = [...tail.matchAll(open)].map((x) => ({ at: x.index!, d: 1 }))
+        .concat([...tail.matchAll(close)].map((x) => ({ at: x.index!, d: -1 })))
+        .sort((a, b) => a.at - b.at);
+      for (const e of events) {
+        depth += e.d;
+        if (depth === 0) return { start: i, end: j };
+      }
+    }
     return { start: i, end: within.end };
   }
   const cte = new RegExp(`(?:^|[\\s,(])${n}\\s+as\\s*(?:\\(|$)`, "i");
@@ -284,17 +335,15 @@ function findSql(lines: string[], name: string, within: Block): Block | undefine
   return undefined;
 }
 
-/** The line where the first `(` at or after (`line`, `col`) closes. */
+/** The line where the first `(` at or after (`line`, `col`) closes. Expects
+ *  lines with comments already blanked (maskSql). */
 function parenEnd(lines: string[], line: number, col: number, limit: number): number {
-  let depth = 0, opened = false, q = "", block = false;
+  let depth = 0, opened = false, q = "";
   for (let i = line; i <= limit; i++) {
     const s = lines[i];
     for (let j = i === line ? col : 0; j < s.length; j++) {
-      const c = s[j], c2 = s.slice(j, j + 2);
-      if (block) { if (c2 === "*/") { block = false; j++; } continue; }
-      if (q) { if (c === q) q = ""; continue; }
-      if (c2 === "--") break;
-      if (c2 === "/*") { block = true; j++; continue; }
+      const c = s[j];
+      if (q) { if (c === "\\") j++; else if (c === q) q = ""; continue; }
       if (c === "'" || c === '"') { q = c; continue; }
       if (c === "(") { depth++; opened = true; }
       else if (c === ")") { depth--; if (opened && depth === 0) return i; }
@@ -405,14 +454,15 @@ function outlineBrace(lines: string[]): OutlineNode[] {
   });
 }
 
-function outlineSql(lines: string[]): OutlineNode[] {
+function outlineSql(raw: string[]): OutlineNode[] {
+  const lines = maskSql(raw);
   const out: OutlineNode[] = [];
-  const tag = /\{%-?\s*(macro|test|materialization|snapshot|block)\s+(\w+)/i;
+  const tag = /\{%-?\s*(macro|test|materialization|snapshot|docs|call|block)\s+(\w+)/i;
   const cte = /(?:^|[\s,(])(\w+)\s+as\s*\(/i;
   for (let i = 0; i < lines.length; i++) {
     const t = tag.exec(lines[i]);
     if (t) {
-      const b = findSql(lines, t[2], { start: i, end: lines.length - 1 });
+      const b = findSql(raw, t[2], { start: i, end: lines.length - 1 });
       out.push({ name: t[2], kind: /^block$/i.test(t[1]) ? "block" : "macro", start: i, end: b?.end ?? i, children: [] });
       continue;
     }
