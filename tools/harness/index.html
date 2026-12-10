@@ -10,6 +10,8 @@ window.acquireVsCodeApi=()=>({getState:()=>st,setState:s=>{st=s},postMessage:m=>
   if(m.type==='ready')post({type:'lens',lens:D.view,gen:1});
   if(m.type==='list')post({type:'list',gen:m.gen,path:m.path,entries:D.dirs[m.path]||[]});
   if(m.type==='outline')post({type:'outline',gen:m.gen,path:m.path,nodes:D.outs[m.path]||[]});
+  if(m.type==='commit')post({type:'commit',gen:m.gen,data:D.commitViews[m.sha]});
+  if(m.type==='diff')post({type:'diff',gen:m.gen,key:m.key,html:D.diffs[m.key]||''});
 },0)});
 </script>
 <script src="panel.js"></script>

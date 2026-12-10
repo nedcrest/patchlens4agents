@@ -16,7 +16,10 @@ import { escapeHtml, highlight } from "./highlight";
 import { dbtFile } from "./resolve/dbt";
 import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
-import type { ToHost, ToTab, Touched, ViewGroup, ViewLens, ViewTile } from "./messages";
+import type { CommitView, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
+import { missingWhys, readNotes, type ReadNote } from "./commits";
+import { commitChanges, fileDiffText, reposOf, taskCommits } from "./git";
+import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
@@ -122,6 +125,7 @@ export class LensPanel {
     this.panel.title = this.lens.task ? `${this.lens.task} · lens` : `Lens · ${this.lens.title}`;
     const view = this.view(this.lens);
     view.touched = await this.touched(this.lens);
+    view.commits = await this.commits(this.lens).catch(() => []);
     this.post({ type: "lens", lens: view, gen });
   }
 
@@ -148,8 +152,64 @@ export class LensPanel {
       extract: lens.extract ? md.render(lens.extract) : undefined,
       groups: lens.groups.map(group), problems: lens.problems,
       file: this.uri.fsPath, tileCount: lens.byId.size,
-      baseName: path.basename(this.base), touched: [], groupTitles: lens.groups.map((g) => g.title),
+      baseName: path.basename(this.base), touched: [], groupTitles: lens.groups.map((g) => g.title), commits: [],
     };
+  }
+
+  private notes: ReadNote[] = [];
+  private commitList: ViewCommit[] = [];
+
+  /** The task's commits in each of its repositories, with whether a note exists. */
+  private async commits(lens: Lens): Promise<ViewCommit[]> {
+    this.notes = await readNotes(path.dirname(this.uri.fsPath));
+    const out: ViewCommit[] = [];
+    for (const r of await reposOf(this.base, lens.repos)) {
+      for (const c of await taskCommits(r.dir, lens.since.get(r.name))) {
+        const n = this.noteFor(c.sha);
+        out.push({ repo: r.name, sha: c.sha, short: c.short, subject: c.subject, date: c.date, pushed: c.pushed,
+          noted: !!n, missing: n ? missingWhys(n).length : 0 });
+      }
+    }
+    this.commitList = out;
+    return out;
+  }
+
+  private noteFor(sha: string) {
+    return this.notes.find((n) => n.note && (sha.startsWith(n.note.commit) || n.note.commit.startsWith(sha)))?.note;
+  }
+
+  /** A commit's changes per symbol from git, with the note's whys and tiles. */
+  private async sendCommit(repo: string, sha: string, gen: number): Promise<void> {
+    const dir = repo ? path.join(this.base, repo) : this.base;
+    const note = this.noteFor(sha);
+    const changes = await commitChanges(dir, sha);
+    const key = (p: string, s?: string) => `${p}#${s ?? ""}`;
+    const why = new Map((note?.changes ?? []).map((c) => [key(c.path, c.symbol), c]));
+    const short = sha.slice(0, 7);
+    const data: CommitView = {
+      sha, short, repo,
+      subject: this.commitList.find((c) => c.sha === sha)?.subject ?? note?.subject ?? "",
+      why: note?.why ? md.renderInline(note.why) : "",
+      changes: changes.map((c) => {
+        const n = why.get(key(c.path, c.symbol));
+        const tile = n?.tile && this.lens?.byId.get(n.tile);
+        return {
+          id: `chg:${short}:${c.path}#${c.symbol ?? ""}`, sha, short, repo,
+          file: repo ? `${repo}/${c.path}` : c.path, path: c.path,
+          symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed, lines: c.lines,
+          why: n?.why ? md.renderInline(n.why) : "",
+          tile: tile ? n!.tile : undefined, tileTitle: tile ? tile.title : undefined,
+        };
+      }),
+    };
+    this.post({ type: "commit", gen, data });
+  }
+
+  /** The diff of one change: the file's hunks that touch the symbol's lines. */
+  private async sendDiff(m: Extract<ToHost, { type: "diff" }>): Promise<void> {
+    const dir = m.repo ? path.join(this.base, m.repo) : this.base;
+    const text = await fileDiffText(dir, m.sha, m.path, 3);
+    this.post({ type: "diff", gen: m.gen, key: m.key, html: renderUnified(text, m.start, m.end) });
   }
 
   /** Every tile that names code, with its file and its top-level group. */
@@ -193,6 +253,8 @@ export class LensPanel {
         return;
       }
       case "openAt": return this.openAt(m.path, m.line, m.end);
+      case "commit": return this.sendCommit(m.repo, m.sha, m.gen);
+      case "diff": return this.sendDiff(m);
       case "code": return this.sendCode(m.id, m.gen);
       case "open": return this.openInEditor(m.id);
       case "raw": {

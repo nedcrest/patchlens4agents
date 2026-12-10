@@ -9,7 +9,7 @@
 // What is open survives reloads (the agent rewriting the file) through the
 // webview's state.
 
-import type { CodeReply, Entry, ToHost, ToTab, Touched, ViewGroup, ViewLens, ViewTile } from "../src/messages";
+import type { CodeReply, CommitView, Entry, ToHost, ToTab, Touched, ViewChange, ViewCommit, ViewGroup, ViewLens, ViewTile } from "../src/messages";
 import type { OutlineNode } from "../src/resolve/symbols";
 
 declare function acquireVsCodeApi(): {
@@ -28,13 +28,15 @@ interface State {
   treeScale: number;
   /** The tile looked at last, marked in both views. */
   selected: string;
+  /** "analysis", a commit sha, or "prepush". */
+  view: string;
 }
 
 const vscode = acquireVsCodeApi();
 /** Every message to the extension goes through here, typed. */
 const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5,
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis",
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -128,6 +130,7 @@ function render(): void {
   head.appendChild(line);
   const meta = [lens.created, lens.agent, `${lens.tileCount} tiles`, lens.repos.length ? lens.repos.join(", ") : ""].filter(Boolean);
   head.appendChild(el("div", "meta", meta.join(" · ")));
+  if (lens.commits.length) head.appendChild(stripEl());
 
   const tools = el("div", "tools");
   const filter = el("input", "filter");
@@ -176,6 +179,12 @@ function renderMain(): void {
   if (!main) return render();
   const scroll = window.scrollY;
   main.textContent = "";
+  if (inCommitView()) {
+    renderCommitView(main);
+    applyFilter();
+    window.scrollTo(0, scroll);
+    return;
+  }
 
   if (lens.problems.length) {
     const d = el("details", "problems");
@@ -442,6 +451,203 @@ function applyFilter(): void {
   });
 }
 
+// ─────────────────────────────── commits ───────────────────────────────
+//
+// The strip under the title: [Analysis] [each commit] [Before push]. A commit
+// view shows a tile per change (per function / class): what git says changed,
+// why (from the commit note), its diff, and the analysis tile it carries out.
+// "Before push" gathers the changes of every commit not yet pushed under the
+// analysis tiles they carry out. In both, the tree colours by kind of change.
+
+const commitCache = new Map<string, CommitView>();
+const commitPending = new Set<string>();
+const diffCache = new Map<string, string>();
+const diffPending = new Set<string>();
+
+const KIND_HUES = [140, 40, 0];          // added, changed, removed
+const KIND_NAMES = ["added", "changed", "removed"];
+const kindIndex = (k: string) => Math.max(0, KIND_NAMES.indexOf(k));
+const KIND_SIGN: Record<string, string> = { added: "+", changed: "~", removed: "−" };
+
+const inCommitView = () => state.view !== "analysis";
+
+/** The commits "Before push" covers: not pushed yet (all of them when there is no upstream). */
+const prepushCommits = (): ViewCommit[] => (lens?.commits ?? []).filter((c) => !c.pushed);
+
+function askCommit(c: ViewCommit): CommitView | undefined {
+  const got = commitCache.get(c.sha);
+  if (!got && !commitPending.has(c.sha)) {
+    commitPending.add(c.sha);
+    send({ type: "commit", repo: c.repo, sha: c.sha, gen });
+  }
+  return got;
+}
+
+/** What the tree marks: the analysis tiles, or the changes of the commit view. */
+function treeTouched(): Touched[] {
+  if (!lens) return [];
+  if (!inCommitView()) return lens.touched;
+  const list = state.view === "prepush" ? prepushCommits() : lens.commits.filter((c) => c.sha === state.view);
+  return list.flatMap((c) => commitCache.get(c.sha)?.changes ?? []).map((ch) => ({
+    id: ch.id, file: ch.file, symbol: ch.kind === "removed" ? undefined : ch.symbol,
+    group: kindIndex(ch.kind), status: "context", title: `${KIND_SIGN[ch.kind]} ${ch.symbol ?? ch.path}`,
+  }));
+}
+
+function stripEl(): HTMLElement {
+  const box = el("nav", "strip");
+  const go = (view: string) => {
+    state.view = view;
+    state.selected = "";
+    save();
+    indexTouched();
+    render();
+  };
+  const b = (label: string, title: string, view: string, extra = "") => {
+    const x = button(label, title, () => go(view), `strip-btn${state.view === view ? " on" : ""}${extra ? " " + extra : ""}`);
+    box.appendChild(x);
+    return x;
+  };
+  b("Analysis", "The analysis: what the task touches and what is proposed", "analysis");
+  for (const c of lens?.commits ?? []) {
+    const mark = !c.noted ? " · no note" : c.missing ? ` · ${c.missing} why missing` : "";
+    b(`${c.short}`, `${c.subject}${mark}${c.pushed ? " (pushed)" : ""}`, c.sha,
+      !c.noted ? "no-note" : c.missing ? "gaps" : c.pushed ? "pushed" : "");
+  }
+  const pending = prepushCommits();
+  if (lens?.commits.length) b(`Before push · ${pending.length}`, "Everything not pushed yet, under the analysis tiles it carries out", "prepush", "prepush");
+  return box;
+}
+
+function renderCommitView(main: HTMLElement): void {
+  if (!lens) return;
+  if (state.view === "prepush") return renderPrepush(main);
+  const c = lens.commits.find((x) => x.sha === state.view);
+  if (!c) { state.view = "analysis"; save(); renderMain(); return; }
+  const data = askCommit(c);
+  const head = el("section", "extract commit-head");
+  head.appendChild(el("div", "label", `Commit ${c.short} · ${c.date}${c.repo ? " · " + c.repo : ""}${c.pushed ? " · pushed" : ""}`));
+  head.appendChild(el("h2", "commit-subject", c.subject));
+  if (data?.why) head.appendChild(htmlEl("p", "summary", data.why));
+  else head.appendChild(el("p", "muted", c.noted ? "The note has no 'why' for the commit yet." : "No note yet — `patchlens note-commit " + c.short + "` writes one."));
+  main.appendChild(head);
+  if (!data) { main.appendChild(el("p", "pending", "Reading the commit…")); return; }
+  // One group per file, in the commit's order.
+  const files = new Map<string, ViewChange[]>();
+  for (const ch of data.changes) { if (!files.has(ch.file)) files.set(ch.file, []); files.get(ch.file)!.push(ch); }
+  for (const [file, changes] of files) {
+    const d = el("details", "group depth-0");
+    d.open = true;
+    d.style.setProperty("--hue", String(KIND_HUES[kindIndex(changes.every((x) => x.kind === changes[0].kind) ? changes[0].kind : "changed")]));
+    const s = el("summary");
+    s.appendChild(el("span", "g-title", file));
+    s.appendChild(el("span", "count", `+${changes.reduce((n, x) => n + x.added, 0)} −${changes.reduce((n, x) => n + x.removed, 0)}`));
+    d.appendChild(s);
+    const body = el("div", "group-body");
+    const grid = el("div", "grid");
+    changes.forEach((ch) => grid.appendChild(changeEl(ch, false)));
+    body.appendChild(grid);
+    d.appendChild(body);
+    main.appendChild(d);
+  }
+}
+
+function renderPrepush(main: HTMLElement): void {
+  if (!lens) return;
+  const list = prepushCommits();
+  const head = el("section", "extract commit-head");
+  head.appendChild(el("div", "label", "Before push"));
+  head.appendChild(el("h2", "commit-subject", `${list.length} commit${list.length === 1 ? "" : "s"} not pushed`));
+  const owed = list.filter((c) => !c.noted || c.missing);
+  if (owed.length) {
+    head.appendChild(el("p", "warn", `Whys owed: ${owed.map((c) => `${c.short}${c.noted ? ` (${c.missing})` : " (no note)"}`).join(", ")}`));
+  }
+  main.appendChild(head);
+  const loaded = list.map((c) => askCommit(c));
+  if (loaded.some((x) => !x)) { main.appendChild(el("p", "pending", `Reading ${loaded.filter((x) => !x).length} commits…`)); return; }
+  // Under the analysis tile each change carries out; the rest by file.
+  const byTile = new Map<string, ViewChange[]>();
+  for (const data of loaded as CommitView[]) {
+    for (const ch of data.changes) {
+      const k = ch.tile ?? "";
+      if (!byTile.has(k)) byTile.set(k, []);
+      byTile.get(k)!.push(ch);
+    }
+  }
+  const order = [...byTile.keys()].sort((a, b) => (a === "" ? 1 : 0) - (b === "" ? 1 : 0));
+  for (const k of order) {
+    const changes = byTile.get(k)!;
+    const t = k ? lens.touched.find((x) => x.id === k) : undefined;
+    const d = el("details", "group depth-0");
+    d.open = true;
+    d.style.setProperty("--hue", String(t ? HUES[t.group % HUES.length] : 0));
+    const s = el("summary");
+    s.appendChild(el("span", "g-title", k ? `Carries out: ${changes[0].tileTitle ?? k}` : "Not linked to an analysis tile"));
+    s.appendChild(el("span", "count", String(changes.length)));
+    if (k) {
+      const back = button("show in analysis", "The analysis tile this carries out", () => { state.view = "analysis"; save(); indexTouched(); render(); goTo(k); }, "chip link");
+      s.appendChild(back);
+    }
+    d.appendChild(s);
+    const body = el("div", "group-body");
+    const grid = el("div", "grid");
+    changes.forEach((ch) => grid.appendChild(changeEl(ch, true)));
+    body.appendChild(grid);
+    d.appendChild(body);
+    main.appendChild(d);
+  }
+}
+
+function changeEl(ch: ViewChange, withCommit: boolean): HTMLElement {
+  const box = el("article", `tile change kind-${ch.kind}${state.selected === ch.id ? " sel" : ""}`);
+  box.dataset.id = ch.id;
+  box.style.setProperty("--hue", String(KIND_HUES[kindIndex(ch.kind)]));
+  box.style.setProperty("--d", "1");
+  box.dataset.text = [ch.file, ch.symbol ?? "", stripTags(ch.why)].join(" ").toLowerCase();
+  const top = el("div", "tile-top");
+  top.appendChild(el("span", "kind", KIND_SIGN[ch.kind]));
+  top.appendChild(el("h3", undefined, ch.symbol ?? ch.path.split("/").pop()!));
+  top.appendChild(el("span", `status ${ch.kind}`, `+${ch.added} −${ch.removed}`));
+  box.appendChild(top);
+  box.appendChild(el("div", "where", `${ch.file}${ch.symbol ? " › " + ch.symbol : ""}`));
+  if (ch.why) box.appendChild(htmlEl("p", "summary", ch.why));
+  else box.appendChild(el("p", "summary muted", "No why yet."));
+  const chips = el("div", "chips");
+  if (withCommit) chips.appendChild(el("span", "chip code", ch.short));
+  if (ch.tile) {
+    chips.appendChild(button(`carries out → ${ch.tileTitle}`, "Show the analysis tile", () => {
+      state.view = "analysis"; save(); indexTouched(); render(); goTo(ch.tile!);
+    }, "chip link"));
+  }
+  if (chips.childNodes.length) box.appendChild(chips);
+  const bar = el("div", "bar");
+  const open = state.code.includes(ch.id);
+  bar.appendChild(button(open ? "Hide diff" : "Diff", "The lines this change added and removed", () => {
+    toggleIn(state.code, ch.id, !state.code.includes(ch.id));
+    save();
+    select(ch.id);
+  }, open ? "on" : ""));
+  if (ch.kind !== "removed") {
+    bar.appendChild(button("Open in editor ↗", "The file as it is now, at this symbol",
+      () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined })));
+  }
+  box.appendChild(bar);
+  if (open) {
+    const got = diffCache.get(ch.id);
+    const d = el("div", "code");
+    if (got) d.appendChild(htmlEl("div", "code-body", got));
+    else {
+      d.appendChild(el("div", "pending", "Reading the diff…"));
+      if (!diffPending.has(ch.id)) {
+        diffPending.add(ch.id);
+        send({ type: "diff", key: ch.id, repo: ch.repo, sha: ch.sha, path: ch.path, start: ch.lines?.start, end: ch.lines?.end, gen });
+      }
+    }
+    box.appendChild(d);
+  }
+  return box;
+}
+
 // ─────────────────────────────── the tree ───────────────────────────────
 //
 // "Where is the thing I am looking at": the project as folders → files →
@@ -457,7 +663,7 @@ let byFile = new Map<string, Touched[]>();
 /** Folder → top-level groups touching something inside it. */
 let byDir = new Map<string, Set<number>>();
 
-const hueOf = (group: number) => HUES[group % HUES.length];
+const hueOf = (group: number) => (inCommitView() ? KIND_HUES[group] ?? 0 : HUES[group % HUES.length]);
 const parentDirs = (file: string): string[] => {
   const parts = file.split("/");
   return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/")).concat([""]);
@@ -466,7 +672,7 @@ const parentDirs = (file: string): string[] => {
 function indexTouched(): void {
   byFile = new Map();
   byDir = new Map();
-  for (const t of lens?.touched ?? []) {
+  for (const t of treeTouched()) {
     if (!byFile.has(t.file)) byFile.set(t.file, []);
     byFile.get(t.file)!.push(t);
     for (const d of parentDirs(t.file)) {
@@ -516,7 +722,7 @@ function renderTree(): void {
   box.appendChild(head);
 
   const legend = el("div", "legend");
-  lens.groupTitles.forEach((title, i) => {
+  (inCommitView() ? KIND_NAMES : lens.groupTitles).forEach((title, i) => {
     const row = el("div", "legend-row");
     const dot = el("span", "dot");
     dot.style.setProperty("--h", String(hueOf(i)));
@@ -688,7 +894,7 @@ function cycle(hits: Touched[]): void {
 
 /** Open the tree down to a tile and mark it. */
 function revealInTree(id: string, scroll: boolean): void {
-  const t = lens?.touched.find((x) => x.id === id);
+  const t = treeTouched().find((x) => x.id === id);
   if (state.treeHidden) return;
   if (!t) { renderTree(); return; }   // not in the tree: still clear the old mark
   for (const d of parentDirs(t.file)) toggleIn(state.treeOpen, "d:" + d, true);
@@ -725,6 +931,11 @@ window.addEventListener("message", (e: MessageEvent<ToTab>) => {
       // A new version of the lens: files may have changed on disk too.
       codeCache.clear();
       codePending.clear();
+      commitCache.clear();
+      commitPending.clear();
+      diffCache.clear();
+      diffPending.clear();
+      if (state.view !== "analysis" && state.view !== "prepush" && !lens.commits.some((c) => c.sha === state.view)) state.view = "analysis";
       dirs.clear();
       outlines.clear();
       asked.clear();
@@ -747,6 +958,18 @@ window.addEventListener("message", (e: MessageEvent<ToTab>) => {
       codePending.delete(m.id);
       codeCache.set(m.id, m);
       if (lens) rerenderTile(m.id);
+      break;
+    case "commit":
+      if (m.gen !== gen) break;
+      commitPending.delete(m.data.sha);
+      commitCache.set(m.data.sha, m.data);
+      if (inCommitView()) { indexTouched(); renderTree(); renderMain(); }
+      break;
+    case "diff":
+      if (m.gen !== gen) break;
+      diffPending.delete(m.key);
+      diffCache.set(m.key, m.html);
+      if (inCommitView()) renderMain();
       break;
     case "recolour":
       // New colours: everything fetched so far is in the old ones.

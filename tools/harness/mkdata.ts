@@ -3,6 +3,9 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { parseLens, type Group, type Tile } from "../../src/lens";
 import { outline, langOf } from "../../src/resolve/symbols";
+import { commitChanges, fileDiffText, reposOf, taskCommits } from "../../src/git";
+import { readNotes, missingWhys } from "../../src/commits";
+import { renderUnified } from "../../src/diffhtml";
 const lensFile = process.argv[2], out = process.argv[3];
 const base = path.resolve(path.dirname(lensFile), "../../..");
 const lens = parseLens(readFileSync(lensFile, "utf8"), lensFile);
@@ -22,4 +25,27 @@ const list = (rel: string) => { const abs = path.join(base, rel); dirs[rel] = re
   .filter((e) => !(e.dir && SKIP.has(e.name))).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
   for (const e of dirs[rel]) { const c = rel ? rel + "/" + e.name : e.name; if (e.dir) list(c); else if (/\.(py|sql|ya?ml|kt)$/.test(e.name)) outs[c] = outline(readFileSync(path.join(base, c), "utf8"), langOf(c)); } };
 list("");
-writeFileSync(out, "window.__DATA__ = " + JSON.stringify({ view, dirs, outs }) + ";");
+(async () => {
+  // Commits, their changes with the notes' whys, and each change's diff.
+  const notes = await readNotes(path.dirname(lensFile));
+  const noteFor = (sha: string) => notes.find((n) => n.note && (sha.startsWith(n.note.commit) || n.note.commit.startsWith(sha)))?.note;
+  const commits: any[] = [], commitViews: Record<string, any> = {}, diffs: Record<string, string> = {};
+  for (const r of await reposOf(base, lens.repos)) {
+    for (const c of await taskCommits(r.dir, lens.since.get(r.name))) {
+      const n = noteFor(c.sha);
+      commits.push({ repo: r.name, sha: c.sha, short: c.short, subject: c.subject, date: c.date, pushed: c.pushed, noted: !!n, missing: n ? missingWhys(n).length : 0 });
+      const why = new Map((n?.changes ?? []).map((x) => [`${x.path}#${x.symbol ?? ""}`, x]));
+      const changes = (await commitChanges(r.dir, c.sha)).map((ch) => {
+        const w = why.get(`${ch.path}#${ch.symbol ?? ""}`);
+        const id = `chg:${c.short}:${ch.path}#${ch.symbol ?? ""}`;
+        return { id, sha: c.sha, short: c.short, repo: r.name, file: r.name ? `${r.name}/${ch.path}` : ch.path, path: ch.path,
+          symbol: ch.symbol, kind: ch.kind, added: ch.added, removed: ch.removed, lines: ch.lines,
+          why: w?.why ?? "", tile: w?.tile, tileTitle: w?.tile ? lens.byId.get(w.tile)?.title : undefined };
+      });
+      for (const ch of changes) diffs[ch.id] = renderUnified(await fileDiffText(r.dir, c.sha, ch.path, 3), ch.lines?.start, ch.lines?.end);
+      commitViews[c.sha] = { sha: c.sha, short: c.short, repo: r.name, subject: c.subject, why: n?.why ?? "", changes };
+    }
+  }
+  (view as any).commits = commits;
+  writeFileSync(out, "window.__DATA__ = " + JSON.stringify({ view, dirs, outs, commitViews, diffs }) + ";");
+})();

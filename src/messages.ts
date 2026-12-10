@@ -26,9 +26,30 @@ export interface ViewLens {
   baseName: string;
   touched: Touched[];
   groupTitles: string[];
+  /** The task's commits, oldest first, across its repositories. */
+  commits: ViewCommit[];
 }
 
 export interface Entry { name: string; dir: boolean }
+
+/** A commit of the task, as the strip of buttons shows it. */
+export interface ViewCommit {
+  repo: string; sha: string; short: string; subject: string; date: string;
+  pushed: boolean; noted: boolean; missing: number;
+}
+
+/** One change of a commit, per symbol: git's what, the note's why. */
+export interface ViewChange {
+  id: string; sha: string; short: string; repo: string;
+  /** Path from the lens base (the tree's), and from the repository (git's). */
+  file: string; path: string;
+  symbol?: string; kind: "added" | "changed" | "removed";
+  added: number; removed: number;
+  lines?: { start: number; end: number };
+  why: string; tile?: string; tileTitle?: string;
+}
+
+export interface CommitView { sha: string; short: string; repo: string; subject: string; why: string; changes: ViewChange[] }
 
 /** From the tab to the extension. */
 export type ToHost =
@@ -38,7 +59,9 @@ export type ToHost =
   | { type: "open"; id: string }
   | { type: "list"; path: string; gen: number }
   | { type: "outline"; path: string; gen: number }
-  | { type: "openAt"; path: string; line?: number; end?: number };
+  | { type: "openAt"; path: string; line?: number; end?: number }
+  | { type: "commit"; repo: string; sha: string; gen: number }
+  | { type: "diff"; key: string; repo: string; sha: string; path: string; start?: number; end?: number; gen: number };
 
 export interface CodeReply {
   type: "code"; gen: number; id: string;
@@ -51,5 +74,7 @@ export type ToTab =
   | CodeReply
   | { type: "list"; gen: number; path: string; entries: Entry[] }
   | { type: "outline"; gen: number; path: string; nodes: OutlineNode[]; via: string }
+  | { type: "commit"; gen: number; data: CommitView }
+  | { type: "diff"; gen: number; key: string; html: string }
   | { type: "recolour" }
   | { type: "error"; message: string };
