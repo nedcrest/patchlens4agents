@@ -35,8 +35,10 @@ Not for a one-file fix or a question answered in a sentence.
    `<repo>-PR-<N>` for work on someone else's pull request; otherwise ask.
    `--root <dir>` (on `where` and `init`) when the nearest `.analysis` up from
    the cwd is not the one.
-2. **Grow it while you read.** The moment a piece of code turns out to matter,
-   add its tile (Edit the YAML). Not at the end from memory.
+2. **Grow it while you read.** `init` before the first file. After each file
+   you read, add the tiles it earned (Edit the YAML) — even rough, in one
+   group; regroup later. Not all at the end from memory: the order you read in
+   is half the map.
 3. **Group by flow, in explanation order** — the order you would explain it in:
    config → build → serve; source → staging → mart; DAG → landing → model →
    export. Never alphabetical.
@@ -45,8 +47,9 @@ Not for a one-file fix or a question answered in a sentence.
    read them — a symbol can resolve to the wrong block. Fix warnings unless you
    can say why not. What each message means: `references/check-failures.md`.
 5. **Extract last.** Three short paragraphs: the task, what was found, the plan.
-   A read-only lens ("how does X work") has no plan: write what to look at
-   first and the open questions instead, and no proposed tiles.
+   A read-only lens ("how does X work") has no plan: write **Look at first:**
+   (the tiles to open, in order) and the open questions instead, and no
+   proposed tiles.
 6. **Tell him** where it is, how many tiles, and what to open first.
 
 ## The shape
@@ -94,7 +97,7 @@ groups:
 
 Every field, and the commit note's: `references/format.md`. How to name a
 symbol in Python, SQL/Jinja, dbt, Kotlin (DSL blocks), Rust, TS, YAML, TOML,
-HTML templates: `references/symbols.md`. A full real lens:
+HTML templates, Markdown sections: `references/symbols.md`. A full real lens:
 `references/example-python-service.yaml`.
 
 ## Rules
@@ -106,7 +109,7 @@ HTML templates: `references/symbols.md`. A full real lens:
 - A tile with code has a `symbol`. `range` only where no symbol exists (`check`
   warns only where one could exist). `path` alone means the whole file.
 - Children (`tiles:`) are what a reader opens next: methods of a class, CTEs of
-  a model, or the helpers a function calls.
+  a model, or the helpers a function calls — those may live in other files.
 - Links only where the flow is not obvious (calls across files, reads, feeds),
   with a label. Ids only on tiles something links to.
 - Proposed tiles: `change.why` always — the sentence a reviewer needs.
