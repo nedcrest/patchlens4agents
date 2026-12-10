@@ -35,13 +35,15 @@ interface State {
   drawerH: number;
   /** The commit message block open in commit views. */
   messageOpen: boolean;
+  /** All commits shown on the timeline, not only the last two. */
+  commitsOpen: boolean;
 }
 
 const vscode = acquireVsCodeApi();
 /** Every message to the extension goes through here, typed. */
 const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true,
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false,
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -494,7 +496,8 @@ function askCommit(c: ViewCommit): CommitView | undefined {
 function treeTouched(): Touched[] {
   if (!lens) return [];
   if (!inCommitView()) return lens.touched;
-  const list = state.view === "prepush" ? prepushCommits() : lens.commits.filter((c) => c.sha === state.view);
+  const list = state.view === "prepush" ? prepushCommits() : state.view === "staged" ? [stagedCommit()]
+    : lens.commits.filter((c) => c.sha === state.view);
   return list.flatMap((c) => commitCache.get(c.sha)?.changes ?? []).map((ch) => ({
     id: ch.id, file: ch.file, symbol: ch.kind === "removed" ? undefined : ch.symbol,
     group: kindIndex(ch.kind), status: "context", title: `${KIND_SIGN[ch.kind]} ${ch.symbol ?? ch.path}`,
@@ -502,7 +505,9 @@ function treeTouched(): Touched[] {
 }
 
 function stripEl(): HTMLElement {
+  const wrap = el("div", "timeline");
   const box = el("nav", "strip");
+  const st = lens?.stages;
   const go = (view: string) => {
     state.view = view;
     state.selected = "";
@@ -510,30 +515,127 @@ function stripEl(): HTMLElement {
     indexTouched();
     render();
   };
-  const b = (label: string, title: string, view: string, extra = "") => {
-    const x = button(label, title, () => go(view), `strip-btn${state.view === view ? " on" : ""}${extra ? " " + extra : ""}`);
+  // Every stage says its state three ways — icon, words, colour — never by
+  // colour alone (TIMELINE-RESEARCH.md, takeaway 1).
+  const stage = (icon: string, label: string, title: string, view: string, cls: string) => {
+    const x = button("", title, () => go(view), `strip-btn ${cls}${state.view === view ? " on" : ""}`);
+    x.appendChild(el("span", "st-icon", icon));
+    x.appendChild(el("span", "st-label", label));
     box.appendChild(x);
     return x;
   };
-  b("Analysis", "The analysis: what the task touches and what is proposed", "analysis");
-  for (const c of lens?.commits ?? []) {
-    const mark = !c.noted ? " · no note" : c.missing ? ` · ${c.missing} why missing` : "";
-    b(`${c.short}`, `${c.subject}${mark}${c.pushed ? " (pushed)" : ""}`, c.sha,
-      !c.noted ? "no-note" : c.missing ? "gaps" : c.pushed ? "pushed" : "");
+  const arrow = () => box.appendChild(el("span", "st-arrow", "›"));
+
+  stage("◆", "Analysis", "The analysis: what the task touches and what is proposed", "analysis", "s-analysis");
+
+  // Commits: done is quiet; a commit that owes whys says so. Past three they
+  // fold into one chip showing the worst state, the last two stay in view.
+  const commits = lens?.commits ?? [];
+  const look = (c: ViewCommit) => (!c.noted ? { icon: "✗", cls: "s-nonote", say: "no note" }
+    : c.missing ? { icon: "!", cls: "s-gaps", say: `${c.missing} why missing` }
+    : c.pushed ? { icon: "↑", cls: "s-pushed", say: "pushed" } : { icon: "✓", cls: "s-done", say: "note ✓" });
+  const shown = commits.length > 3 && !state.commitsOpen ? commits.slice(-2) : commits;
+  if (commits.length) {
+    arrow();
+    if (commits.length > 3) {
+      const worst = commits.some((c) => !c.noted) ? look(commits.find((c) => !c.noted)!)
+        : commits.some((c) => c.missing) ? look(commits.find((c) => c.missing)!) : { icon: "✓", cls: "s-done", say: "" };
+      const chip = button("", state.commitsOpen ? "Fold the commits" : "Show every commit", () => {
+        state.commitsOpen = !state.commitsOpen; save(); render();
+      }, `strip-btn s-group ${worst.cls}`);
+      chip.appendChild(el("span", "st-icon", state.commitsOpen ? "▾" : "▸"));
+      chip.appendChild(el("span", "st-label", `Commits · ${commits.length}${worst.say ? " · " + worst.say : ""}`));
+      box.appendChild(chip);
+    }
+    for (const c of shown) {
+      const l = look(c);
+      const short = c.subject.length > 22 ? c.subject.slice(0, 21) + "…" : c.subject;
+      stage(l.icon, `${c.short} ${short}`, `${c.subject} — ${l.say}`, c.sha, l.cls);
+    }
   }
+  // Pre-commit: staged, not committed — a green dashed frame; it turns into a
+  // solid commit button once committed.
+  if (st?.precommit) {
+    arrow();
+    const p = st.precommit;
+    stage("◌", `Pre-commit · ${p.changes}${p.missing ? ` · ${p.missing} why missing` : ""}`,
+      "Staged, not committed yet: the agent's whys, before the commit — the place to comment", "staged", "s-pre");
+  }
+  const approval = (s: string) => (s === "approved" ? { icon: "✓", cls: "s-approved", say: "approved" }
+    : s === "stale" ? { icon: "↻", cls: "s-stale", say: "approval outdated" }
+    : s === "waiting" ? { icon: "⏳", cls: "s-waiting", say: "your approval" } : { icon: "·", cls: "s-idle", say: "" });
   const pending = prepushCommits();
-  if (lens?.commits.length) b(`Before push · ${pending.length}`, "Everything not pushed yet, under the analysis tiles it carries out", "prepush", "prepush");
+  if (commits.length) {
+    arrow();
+    const a = approval(pending.length ? st?.push.state ?? "none" : "none");
+    stage(a.icon, `Before push · ${pending.length}${a.say ? " · " + a.say : ""}`, "Everything not pushed yet, and the push approval", "prepush", a.cls);
+  }
+  if (st?.pr) {
+    arrow();
+    const a = approval(st.pr.state);
+    stage(a.icon, `PR · draft${a.say ? " · " + a.say : ""}`, "The PR text the agent drafted, and its approval", "pr", a.cls);
+  }
+  wrap.appendChild(box);
+  // "Your turn", in words (takeaway 7).
+  const waits = [st?.push.state === "waiting" && pending.length ? "push" : "", st?.pr?.state === "waiting" ? "the PR" : "",
+    st?.push.state === "stale" ? "push again (new commits since you approved)" : "", st?.pr?.state === "stale" ? "the PR again" : ""].filter(Boolean);
+  if (waits.length) wrap.appendChild(el("div", "st-turn", `The agent waits for your approval: ${waits.join(", ")}`));
+  return wrap;
+}
+
+/** The pre-commit stage as a commit-shaped thing, for the commit view. */
+function stagedCommit(): ViewCommit {
+  return { repo: "", sha: "staged", short: "staged", subject: "Staged, not committed yet", date: "", pushed: false,
+    noted: true, missing: lens?.stages.precommit?.missing ?? 0 };
+}
+
+/**
+ * An approval panel at its stage (takeaway 4): it names exactly what is being
+ * approved, says the state in words, and records his approval for the agent.
+ * The agent pushes / opens the PR; PatchLens never does.
+ */
+function approvalEl(kind: "push" | "pr", st: { state: string; why: string }, what: HTMLElement): HTMLElement {
+  const box = el("section", `approval a-${st.state}`);
+  const head = el("div", "approval-head");
+  const words: Record<string, string> = {
+    waiting: "The agent waits for your approval.",
+    approved: `Approved — ${st.why}. The agent may go ahead.`,
+    stale: `Approval outdated — ${st.why}. Look again and approve.`,
+    none: "Nothing to approve yet.",
+  };
+  head.appendChild(el("b", undefined, kind === "push" ? "Push" : "Pull request (draft)"));
+  head.appendChild(el("span", "approval-state", words[st.state] ?? st.why));
+  box.appendChild(head);
+  box.appendChild(what);
+  if (st.state === "waiting" || st.state === "stale") {
+    const b = button(kind === "push" ? "Approve push" : "Approve PR (draft)",
+      "Records your approval of exactly this; the agent acts on it", () => send({ type: "approve", kind }), "on approve-btn");
+    box.appendChild(b);
+  }
   return box;
+}
+
+function renderPr(main: HTMLElement): void {
+  const pr = lens?.stages.pr;
+  if (!pr) { state.view = "analysis"; save(); renderMain(); return; }
+  const what = el("div", "approval-what");
+  what.appendChild(el("div", "label", `Title · base: ${pr.base} · opened as a draft`));
+  what.appendChild(el("h2", "commit-subject", pr.title));
+  what.appendChild(htmlEl("div", "md pr-body", pr.html));
+  main.appendChild(approvalEl("pr", pr, what));
 }
 
 function renderCommitView(main: HTMLElement): void {
   if (!lens) return;
   if (state.view === "prepush") return renderPrepush(main);
-  const c = lens.commits.find((x) => x.sha === state.view);
+  if (state.view === "pr") return renderPr(main);
+  const c = state.view === "staged" ? stagedCommit() : lens.commits.find((x) => x.sha === state.view);
   if (!c) { state.view = "analysis"; save(); renderMain(); return; }
   const data = askCommit(c);
   const head = el("section", "extract commit-head");
-  head.appendChild(el("div", "label", `Commit ${c.short} · ${c.date}${c.repo ? " · " + c.repo : ""}${c.pushed ? " · pushed" : ""}`));
+  head.appendChild(el("div", "label", c.sha === "staged"
+    ? "Pre-commit · staged, not committed — the whys can still change"
+    : `Commit ${c.short} · ${c.date}${c.repo ? " · " + c.repo : ""}${c.pushed ? " · pushed" : ""}`));
   head.appendChild(el("h2", "commit-subject", c.subject));
   if (data?.why) head.appendChild(htmlEl("p", "summary", data.why));
   else head.appendChild(el("p", "muted", c.noted ? "The note has no 'why' for the commit yet." : "No note yet — `patchlens note-commit " + c.short + "` writes one."));
@@ -597,6 +699,14 @@ function renderPrepush(main: HTMLElement): void {
     head.appendChild(el("p", "warn", `Whys owed: ${owed.map((c) => `${c.short}${c.noted ? ` (${c.missing})` : " (no note)"}`).join(", ")}`));
   }
   main.appendChild(head);
+  if (list.length && lens.stages.push) {
+    const what = el("div", "approval-what");
+    what.appendChild(el("div", "label", lens.stages.push.target));
+    const ul = el("ul", "approval-commits");
+    lens.stages.push.commits.forEach((c) => ul.appendChild(el("li", undefined, c)));
+    what.appendChild(ul);
+    main.appendChild(approvalEl("push", lens.stages.push, what));
+  }
   const loaded = list.map((c) => askCommit(c));
   if (loaded.some((x) => !x)) { main.appendChild(el("p", "pending", `Reading ${loaded.filter((x) => !x).length} commits…`)); return; }
   // Under the analysis tile each change carries out; the rest by file.
@@ -1060,7 +1170,8 @@ window.addEventListener("message", (e: MessageEvent<ToTab>) => {
       commitPending.clear();
       diffCache.clear();
       diffPending.clear();
-      if (state.view !== "analysis" && state.view !== "prepush" && !lens.commits.some((c) => c.sha === state.view)) state.view = "analysis";
+      if (!["analysis", "prepush", "staged", "pr"].includes(state.view) && !lens.commits.some((c) => c.sha === state.view)) state.view = "analysis";
+      if (state.view === "staged" && !lens.stages.precommit) state.view = "analysis";   // committed meanwhile
       dirs.clear();
       outlines.clear();
       asked.clear();

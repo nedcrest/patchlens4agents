@@ -28,9 +28,23 @@ export interface ViewLens {
   groupTitles: string[];
   /** The task's commits, oldest first, across its repositories. */
   commits: ViewCommit[];
+  /** Where the task stands, for the timeline strip. */
+  stages: Stages;
 }
 
 export interface Entry { name: string; dir: boolean }
+
+/** An approval's state: none asked for yet, waiting for him, given, or given for
+ *  something that has since moved on (a commit after approving). */
+export type ApprovalState = "none" | "waiting" | "approved" | "stale";
+
+export interface Stages {
+  /** Staged changes with the agent's whys (precommit.yaml), when there are any. */
+  precommit?: { changes: number; missing: number };
+  push: { state: ApprovalState; why: string; target: string; commits: string[] };
+  /** The PR text the agent drafted (pr.md), when there is one. */
+  pr?: { state: ApprovalState; why: string; title: string; html: string; base: string };
+}
 
 /** A commit of the task, as the strip of buttons shows it. */
 export interface ViewCommit {
@@ -65,6 +79,7 @@ export type ToHost =
   | { type: "outline"; path: string; gen: number }
   | { type: "openAt"; path: string; line?: number; end?: number }
   | { type: "commit"; repo: string; sha: string; gen: number }
+  | { type: "approve"; kind: "push" | "pr" }
   | { type: "diff"; key: string; repo: string; sha: string; path: string; start?: number; end?: number; gen: number };
 
 export interface CodeReply {

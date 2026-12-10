@@ -16,9 +16,11 @@ import { escapeHtml, highlight } from "./highlight";
 import { dbtFile } from "./resolve/dbt";
 import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
-import type { CommitView, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
+import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
+import { addApproval, judge, readApprovals } from "./approvals";
+import { parseNote } from "./commits";
 import { missingWhys, readNotes, type ReadNote } from "./commits";
-import { commitChanges, commitMessage, fileDiffText, lensCommits, reposOf } from "./git";
+import { commitChanges, commitMessage, fileDiffText, headsOf, lensCommits, pushTarget, reposOf } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
@@ -54,10 +56,11 @@ export class LensPanel {
     return p;
   }
 
-  /** The lens file changed on disk: redraw its tab, if open — once the agent
-   *  has finished writing (several change events, a half-written file). */
+  /** A file of a lens changed on disk — the lens, a commit note, the
+   *  pre-commit file, the PR text, an approval: redraw its tab, if open, once
+   *  the agent has finished writing (several events, a half-written file). */
   static reloadIfOpen(uri: vscode.Uri): void {
-    const p = LensPanel.open.get(uri.fsPath);
+    const p = [...LensPanel.open.values()].find((x) => uri.fsPath.startsWith(path.dirname(x.uri.fsPath) + path.sep) || uri.fsPath === x.uri.fsPath);
     if (!p) return;
     clearTimeout(p.reloadTimer);
     p.reloadTimer = setTimeout(() => void p.load(), 250);
@@ -126,6 +129,7 @@ export class LensPanel {
     const view = this.view(this.lens);
     view.touched = await this.touched(this.lens);
     view.commits = await this.commits(this.lens).catch(() => []);
+    view.stages = await this.stages(this.lens, view.commits).catch(() => ({ push: { state: "none" as const, why: "", target: "", commits: [] } }));
     this.post({ type: "lens", lens: view, gen });
   }
 
@@ -153,6 +157,7 @@ export class LensPanel {
       groups: lens.groups.map(group), problems: lens.problems,
       file: this.uri.fsPath, tileCount: lens.byId.size,
       baseName: path.basename(this.base), touched: [], groupTitles: lens.groups.map((g) => g.title), commits: [],
+      stages: { push: { state: "none", why: "", target: "", commits: [] } },
     };
   }
 
@@ -176,6 +181,70 @@ export class LensPanel {
 
   private noteFor(sha: string) {
     return this.notes.find((n) => n.note && (sha.startsWith(n.note.commit) || n.note.commit.startsWith(sha)))?.note;
+  }
+
+  private get lensDir(): string { return path.dirname(this.uri.fsPath); }
+
+  /** Where the task stands: pre-commit, the push and its approval, the PR. */
+  private async stages(lens: Lens, commits: ViewCommit[]): Promise<Stages> {
+    const dir = this.lensDir;
+    const approvals = await readApprovals(dir);
+    const heads = await headsOf(this.base, lens.repos);
+    const state = (kind: "push" | "pr", needed: boolean): { state: ApprovalState; why: string } => {
+      const v = judge(approvals, kind, heads);
+      if (v.ok) return { state: "approved", why: v.why };
+      if (v.approval) return { state: "stale", why: v.why };
+      return { state: needed ? "waiting" : "none", why: needed ? "the agent waits for your approval" : "" };
+    };
+    const unpushed = commits.filter((c) => !c.pushed);
+    const repos = await reposOf(this.base, lens.repos);
+    const target = repos.length ? await pushTarget(repos[0].dir) : { branch: "", upstream: "" };
+    const stages: Stages = {
+      push: { ...state("push", unpushed.length > 0), target: `${target.branch} → ${target.upstream}`, commits: unpushed.map((c) => `${c.short} ${c.subject}`) },
+    };
+    try {
+      const pre = parseNote(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8")).note;
+      if (pre?.changes.length) stages.precommit = { changes: pre.changes.length, missing: missingWhys(pre).length };
+    } catch { /* nothing staged for review */ }
+    try {
+      const pr = await fs.readFile(path.join(dir, "pr.md"), "utf8");
+      const [first, ...rest] = pr.split("\n");
+      stages.pr = { ...state("pr", true), title: first.replace(/^#\s*/, ""), html: md.render(rest.join("\n")), base: "the default branch" };
+    } catch { /* no PR text yet */ }
+    return stages;
+  }
+
+  /** He pressed "Approve": record exactly what he saw — the HEADs, the commits,
+   *  the PR text. The agent acts on it; PatchLens never pushes. */
+  private async approve(kind: "push" | "pr"): Promise<void> {
+    if (!this.lens) return;
+    const heads = await headsOf(this.base, this.lens.repos);
+    const commits = this.commitList.filter((c) => !c.pushed).map((c) => c.short);
+    let text: string | undefined;
+    if (kind === "pr") text = await fs.readFile(path.join(this.lensDir, "pr.md"), "utf8").catch(() => undefined);
+    await addApproval(this.lensDir, { kind, at: new Date().toISOString(), heads, commits, text });
+    await this.load();
+  }
+
+  /** The pre-commit view: what is staged, with the agent's whys. */
+  private async sendStaged(gen: number): Promise<void> {
+    let pre;
+    try { pre = parseNote(await fs.readFile(path.join(this.lensDir, "precommit.yaml"), "utf8")).note; } catch { /* none */ }
+    const repo = pre?.repo ?? "";
+    const data: CommitView = {
+      sha: "staged", short: "staged", repo, subject: "Staged, not committed yet",
+      why: pre?.why ? md.renderInline(pre.why) : "", message: [], trailers: [],
+      changes: (pre?.changes ?? []).map((c) => {
+        const tile = c.tile && this.lens?.byId.get(c.tile);
+        return {
+          id: `chg:staged:${c.path}#${c.symbol ?? ""}`, sha: "staged", short: "staged", repo,
+          file: repo ? `${repo}/${c.path}` : c.path, path: c.path, symbol: c.symbol, kind: c.kind,
+          added: c.added, removed: c.removed, why: c.why ? md.renderInline(c.why) : "",
+          tile: tile ? c.tile : undefined, tileTitle: tile ? tile.title : undefined,
+        };
+      }),
+    };
+    this.post({ type: "commit", gen, data });
   }
 
   /** A commit's changes per symbol from git, with the note's whys and tiles. */
@@ -255,7 +324,8 @@ export class LensPanel {
         return;
       }
       case "openAt": return this.openAt(m.path, m.line, m.end);
-      case "commit": return this.sendCommit(m.repo, m.sha, m.gen);
+      case "commit": return m.sha === "staged" ? this.sendStaged(m.gen) : this.sendCommit(m.repo, m.sha, m.gen);
+      case "approve": return this.approve(m.kind);
       case "diff": return this.sendDiff(m);
       case "code": return this.sendCode(m.id, m.gen);
       case "open": return this.openInEditor(m.id);

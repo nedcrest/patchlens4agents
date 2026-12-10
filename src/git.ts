@@ -227,9 +227,35 @@ export async function commitMessage(repo: string, sha: string): Promise<CommitMe
   return { body, trailers };
 }
 
-/** The unified diff of one file in a commit, with a little context — for drawing. */
+/** The unified diff of one file in a commit — or of what is staged, for
+ *  sha "staged" — with a little context, for drawing. */
 export async function fileDiffText(repo: string, sha: string, file: string, context = 3): Promise<string> {
-  return (await gitOk(repo, ["show", "--format=", `-U${context}`, "--no-color", "--no-ext-diff", sha, "--", file])) ?? "";
+  const args = sha === "staged"
+    ? ["diff", "--cached", `-U${context}`, "--no-color", "--no-ext-diff", "--", file]
+    : ["show", "--format=", `-U${context}`, "--no-color", "--no-ext-diff", sha, "--", file];
+  return (await gitOk(repo, args)) ?? "";
+}
+
+/** Each task repository's HEAD: what an approval names and is judged against. */
+export async function headsOf(base: string, repos: string[]): Promise<Record<string, string>> {
+  const heads: Record<string, string> = {};
+  for (const r of await reposOf(base, repos)) {
+    const h = (await gitOk(r.dir, ["rev-parse", "HEAD"]))?.trim();
+    if (h) heads[r.name] = h;
+  }
+  return heads;
+}
+
+/** Where a push goes: the branch and its upstream (or "origin/<branch>" to be). */
+export async function pushTarget(repo: string): Promise<{ branch: string; upstream: string }> {
+  const branch = (await currentBranch(repo)) ?? "HEAD";
+  const up = (await gitOk(repo, ["rev-parse", "--abbrev-ref", "@{u}"]))?.trim();
+  if (up) return { branch, upstream: up };
+  // No upstream yet: name the remote it would go to — or say there is none,
+  // rather than invent "origin".
+  const remotes = ((await gitOk(repo, ["remote"])) ?? "").split("\n").filter(Boolean);
+  const remote = remotes.includes("origin") ? "origin" : remotes[0];
+  return { branch, upstream: remote ? `${remote}/${branch} (new branch there)` : "no remote yet — nowhere to push" };
 }
 
 /** The repositories a lens covers: the base itself, or the git folders right under it. */

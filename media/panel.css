@@ -245,3 +245,34 @@ details.group > summary .chip.link { margin-left: auto; }
 .commit-message .trailers { font-size: .8em; color: var(--muted); margin-top: 6px; }
 /* A why shared by a group's changes, said once under its header. */
 .g-why { color: var(--vscode-foreground); font-size: 1.3em; }
+
+/* ─── the timeline strip ─── */
+.timeline { margin-top: 8px; }
+.strip { align-items: center; }
+.strip-btn { display: inline-flex; align-items: center; gap: 5px; border: 1.5px solid transparent; font-family: inherit !important; }
+.st-icon { font-weight: 700; min-width: 1em; text-align: center; }
+.st-arrow { color: var(--muted); padding: 0 2px; }
+/* Done is quiet; "your turn" is loud (takeaway 2). */
+.strip-btn.s-done { background: hsl(140 45% 30% / .55); border-color: hsl(140 50% 45%); }
+.strip-btn.s-pushed { opacity: .6; }
+.strip-btn.s-gaps { border-color: hsl(40 75% 55%); color: hsl(40 75% 70%); }
+.strip-btn.s-nonote { border-color: hsl(0 60% 60%); border-style: dashed; color: hsl(0 65% 72%); }
+.strip-btn.s-pre { border: 1.5px dashed hsl(140 55% 55%); color: hsl(140 55% 70%); background: transparent; }
+.strip-btn.s-waiting { background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #fff); font-weight: 600; }
+.strip-btn.s-stale { border-color: hsl(40 75% 55%); background: hsl(40 75% 40% / .3); font-weight: 600; }
+.strip-btn.s-approved { border-color: hsl(140 50% 45%); }
+.strip-btn.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.st-turn { margin-top: 6px; font-weight: 600; color: var(--vscode-textLink-foreground); }
+.st-turn::before { content: "⏳ "; }
+
+/* ─── approvals ─── */
+.approval { border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: var(--radius); padding: 10px 14px; margin: 0 0 16px; }
+.approval.a-waiting { border-left-color: var(--vscode-button-background, #0e639c); }
+.approval.a-stale { border-left-color: hsl(40 75% 55%); }
+.approval.a-approved { border-left-color: hsl(140 50% 45%); }
+.approval-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.approval-state { font-size: 1.15em; }
+.approval-what { margin: 8px 0; }
+.approval-commits { font-family: var(--mono); margin: 4px 0; }
+.approve-btn { font-size: 1em; padding: 4px 16px; background: var(--vscode-button-background, #0e639c) !important; color: var(--vscode-button-foreground, #fff) !important; }
+.pr-body { font-size: 1.15em; max-width: 120ch; }

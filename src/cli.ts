@@ -23,7 +23,7 @@ import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
 import { judge, readApprovals } from "./approvals";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
-import { commitChanges, commitMessage, currentBranch, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
+import { commitChanges, commitMessage, currentBranch, headsOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -367,16 +367,6 @@ async function precommitWhys(dir: string): Promise<CommitNote | undefined> {
   return existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
 }
 
-/** Each repository's HEAD, for the task's repositories under the lens base. */
-async function headsOf(base: string, repos: string[]): Promise<Record<string, string>> {
-  const heads: Record<string, string> = {};
-  for (const r of await reposOf(base, repos)) {
-    const { stdout } = await promisify(execFile)("git", ["-C", r.dir, "rev-parse", "HEAD"]).catch(() => ({ stdout: "" }));
-    if (stdout.trim()) heads[r.name] = stdout.trim();
-  }
-  return heads;
-}
-
 /**
  * `patchlens approved push|pr`: whether he approved this, for exactly the
  * HEADs there are now. Exit 0 approved, 1 not (or stale). There is no
@@ -509,7 +499,11 @@ async function hook(args: Args): Promise<number> {
       if (outside.length) say(`not in the lens: ${outside.slice(0, 5).join("; ")}${outside.length > 5 ? "; …" : ""}`);
     } else if (name === "post-commit") {
       const short = (await promisify(execFile)("git", ["-C", repo, "rev-parse", "--short", "HEAD"])).stdout.trim();
-      if (!existsSync(path.join(dir, "commits", `${short}.yaml`))) say(`${short} has no note yet: patchlens note-commit`);
+      if (!existsSync(path.join(dir, "commits", `${short}.yaml`))) {
+        say(existsSync(path.join(dir, "precommit.yaml"))
+          ? `${short}: the pre-commit whys are waiting — patchlens note-commit carries them into its note`
+          : `${short} has no note yet: patchlens note-commit`);
+      }
     } else if (name === "pre-push") {
       const notes = await readNotes(dir);
       const owed: string[] = [];

@@ -57,7 +57,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     watchers.forEach((w) => w.dispose());
     watchers = [];
     for (const root of await analysisRoots()) {
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), "*/lens/*.{json,yaml,yml}"));
+      // Everything in a lens folder: the lens, commit notes, the pre-commit
+      // file, the PR text, approvals — any of them redraws its tab.
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), "*/lens/**"));
       let timer: NodeJS.Timeout | undefined;
       // An agent writing a file can fire several events; settle first.
       const later = () => {
@@ -65,8 +67,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         timer = setTimeout(() => void rescan(), 300);
         timers.push(timer);
       };
-      w.onDidCreate(later);
-      w.onDidDelete(later);
+      w.onDidCreate((uri) => { LensPanel.reloadIfOpen(uri); later(); });
+      w.onDidDelete((uri) => { LensPanel.reloadIfOpen(uri); later(); });
       w.onDidChange((uri) => { LensPanel.reloadIfOpen(uri); later(); });
       watchers.push(w);
     }

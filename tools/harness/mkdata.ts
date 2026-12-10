@@ -6,6 +6,10 @@ import { outline, langOf } from "../../src/resolve/symbols";
 import { commitChanges, commitMessage, fileDiffText, lensCommits, reposOf } from "../../src/git";
 import { readNotes, missingWhys } from "../../src/commits";
 import { renderUnified } from "../../src/diffhtml";
+import { judge, readApprovals } from "../../src/approvals";
+import { headsOf, pushTarget } from "../../src/git";
+import { parseNote } from "../../src/commits";
+import MarkdownIt from "markdown-it";
 const lensFile = process.argv[2], out = process.argv[3];
 const base = path.resolve(path.dirname(lensFile), "../../..");
 const lens = parseLens(readFileSync(lensFile, "utf8"), lensFile);
@@ -48,5 +52,31 @@ list("");
     }
   }
   (view as any).commits = commits;
+  // The timeline's stages, as the extension computes them.
+  const lensDir = path.dirname(lensFile);
+  const approvals = await readApprovals(lensDir);
+  const heads = await headsOf(base, lens.repos);
+  const verdict = (kind: "push" | "pr", needed: boolean) => {
+    const v = judge(approvals, kind, heads);
+    return v.ok ? { state: "approved", why: v.why } : v.approval ? { state: "stale", why: v.why } : { state: needed ? "waiting" : "none", why: "" };
+  };
+  const unpushed = commits.filter((c) => !c.pushed);
+  const repos = await reposOf(base, lens.repos);
+  const tgt = repos.length ? await pushTarget(repos[0].dir) : { branch: "", upstream: "" };
+  const stages: any = { push: { ...verdict("push", unpushed.length > 0), target: `${tgt.branch} → ${tgt.upstream}`, commits: unpushed.map((c) => `${c.short} ${c.subject}`) } };
+  try {
+    const pre = parseNote(readFileSync(path.join(lensDir, "precommit.yaml"), "utf8")).note;
+    if (pre?.changes.length) {
+      stages.precommit = { changes: pre.changes.length, missing: pre.changes.filter((c) => !c.why).length + (pre.why ? 0 : 1) };
+      commitViews.staged = { sha: "staged", short: "staged", repo: "", subject: "Staged", why: pre.why, message: [], trailers: [],
+        changes: pre.changes.map((c) => ({ id: `chg:staged:${c.path}#${c.symbol ?? ""}`, sha: "staged", short: "staged", repo: "", file: c.path, path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed, why: c.why })) };
+    }
+  } catch { /* none */ }
+  try {
+    const pr = readFileSync(path.join(lensDir, "pr.md"), "utf8");
+    const [first, ...rest] = pr.split("\n");
+    stages.pr = { ...verdict("pr", true), title: first.replace(/^#\s*/, ""), html: new MarkdownIt().render(rest.join("\n")), base: "the default branch" };
+  } catch { /* none */ }
+  (view as any).stages = stages;
   writeFileSync(out, "window.__DATA__ = " + JSON.stringify({ view, dirs, outs, commitViews, diffs }) + ";");
 })();
