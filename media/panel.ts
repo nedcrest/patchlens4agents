@@ -37,18 +37,14 @@ interface State {
   messageOpen: boolean;
   /** All commits shown on the timeline, not only the last two. */
   commitsOpen: boolean;
-  /** Tree levels hidden by the toggles: files' content, files, everything below the root's folders.
-   *  They hide, they do not close: toggling back restores the tree as it was. */
-  treeNoContent: boolean; treeNoFiles: boolean; treeRootOnly: boolean;
-  /** Everything stays visible; what the lens does not touch is folded, the way to what it touches is open. */
-  treeFoldUntouched: boolean;
+
 }
 
 const vscode = acquireVsCodeApi();
 /** Every message to the extension goes through here, typed. */
 const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false, treeNoContent: false, treeNoFiles: false, treeRootOnly: false, treeFoldUntouched: false,
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false, 
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -974,15 +970,21 @@ function indexTouched(): void {
       byDir.get(d)!.add(t.group);
     }
   }
-  // Open the way to everything the lens touches — on first look, and again
-  // when the agent's rewrite touches something new (what the user closed by
-  // hand stays closed otherwise).
-  const seed = lens ? `${lens.file}\n${[...byFile.keys()].sort().join("\n")}` : "";
+  // One tree for the whole lens, whichever card is on (his ask): switching
+  // between the analysis, a commit or pre-commit changes the marks, never what
+  // is open. It opens by itself only on the first look at a lens, and when the
+  // agent's rewrite of the analysis touches a file it did not before.
+  const analysisFiles = [...new Set((lens?.touched ?? []).map((t) => t.file))].sort();
+  const seed = lens ? `${lens.file}\n${analysisFiles.join("\n")}` : "";
   if (lens && state.treeSeed !== seed) {
-    if (!state.treeSeed.startsWith(lens.file + "\n")) state.treeOpen = [];
+    const first = !state.treeSeed.startsWith(lens.file + "\n");
+    const before = new Set(first ? [] : state.treeSeed.split("\n").slice(1));
+    if (first) state.treeOpen = ["d:"];
     state.treeSeed = seed;
-    for (const d of byDir.keys()) toggleIn(state.treeOpen, "d:" + d, true);
-    for (const f of byFile.keys()) toggleIn(state.treeOpen, "f:" + f, true);
+    for (const f of analysisFiles.filter((x) => !before.has(x))) {
+      for (const d of parentDirs(f)) toggleIn(state.treeOpen, "d:" + d, true);
+      toggleIn(state.treeOpen, "f:" + f, true);
+    }
     save();
   }
 }
@@ -1014,15 +1016,17 @@ function renderTree(): void {
     state.treeOnly ? "Show the whole project, untouched parts muted" : "Hide what the lens does not touch",
     () => { state.treeOnly = !state.treeOnly; save(); renderTree(); }, "quiet"));
   box.appendChild(head);
-  // Three levels to fold the tree to, as toggles (his ask): files without
-  // their content, folders without files, the root's folders only.
+  // One-shot actions that change the tree's state (his correction: not view
+  // modes) — after one, open by click whatever is of interest, as always.
   const levels = el("div", "tree-levels");
-  const lv = (label: string, title: string, key: "treeNoContent" | "treeNoFiles" | "treeRootOnly" | "treeFoldUntouched") =>
-    levels.appendChild(button(label, title, () => { state[key] = !state[key]; save(); renderTree(); }, `quiet${state[key] ? " on" : ""}`));
-  lv("Fold untouched", "Keep the whole structure, but fold everything the lens does not touch; the way to what it touches stays open (again: back as it was)", "treeFoldUntouched");
-  lv("Content", "Fold every file's content: the smallest element is a file (again: back as it was)", "treeNoContent");
-  lv("Files", "Hide files: folders only (again: back as it was)", "treeNoFiles");
-  lv("Root", "Only the folders at the root (again: back as it was)", "treeRootOnly");
+  const act = (label: string, title: string, fold: (open: string[]) => string[]) =>
+    levels.appendChild(button(label, title, () => { state.treeOpen = fold(state.treeOpen); save(); renderTree(); }, "quiet"));
+  act("Collapse files", "Collapse the content of every open file; folders stay as they are — the smallest element is a file",
+    (open) => open.filter((k) => !k.startsWith("f:") && !k.startsWith("s:") && !k.startsWith("c:")));
+  act("Collapse folders", "Collapse every folder down to the root: only what is at the root shows",
+    () => ["d:"]);
+  act("Collapse untouched", "Collapse everything the lens does not touch and open the way to what it touches; nothing is hidden",
+    () => ["d:", ...[...byDir.keys()].map((d) => "d:" + d), ...[...byFile.keys()].map((f) => "f:" + f)]);
   box.appendChild(levels);
 
   const legend = el("div", "legend");
@@ -1065,8 +1069,7 @@ function dirNode(rel: string, name: string, depth: number): HTMLElement {
   const wrap = el("div");
   const groups = byDir.get(rel);
   const key = "d:" + rel;
-  // "Root": the root stays open, the folders in it stay closed.
-  const open = state.treeRootOnly ? depth === 0 : state.treeFoldUntouched ? !!groups || depth === 0 : isOpen(key);
+  const open = isOpen(key);
   const r = row(depth, groups ? "hit dir" : "muted dir");
   if (groups) r.style.setProperty("--hue", String(hueOf([...groups][0])));
   r.append(twisty(open), el("span", "ticon", "▤"), el("span", "tname", name));
@@ -1084,7 +1087,6 @@ function dirNode(rel: string, name: string, depth: number): HTMLElement {
   for (const e of entries) {
     const child = rel ? `${rel}/${e.name}` : e.name;
     if (state.treeOnly && !(e.dir ? byDir.has(child) : byFile.has(child))) continue;
-    if (!e.dir && (state.treeNoFiles || state.treeRootOnly)) continue;
     wrap.appendChild(e.dir ? dirNode(child, e.name, depth + 1) : fileNode(child, e.name, depth + 1));
   }
   return wrap;
@@ -1099,7 +1101,7 @@ function fileNode(rel: string, name: string, depth: number): HTMLElement {
   const wrap = el("div");
   const ts = byFile.get(rel) ?? [];
   const key = "f:" + rel;
-  const open = !state.treeNoContent && (state.treeFoldUntouched ? ts.length > 0 : isOpen(key));
+  const open = isOpen(key);
   const fileTiles = ts.filter((t) => !t.symbol);
   const sel = ts.some((t) => t.id === state.selected && !t.symbol);
   const r = row(depth, `${ts.length ? "hit" : "muted"} file${sel ? " sel" : ""}`);
@@ -1153,7 +1155,7 @@ function symNode(file: string, n: OutlineNode, parents: string[], depth: number,
   const has = n.children.length > 0;
   // On the way to a touched element: open unless the user closed it ("c:").
   const toggleKey = inner ? "c:" + key : key;
-  const open = state.treeFoldUntouched ? inner : inner ? !isOpen(toggleKey) : isOpen(key);
+  const open = inner ? !isOpen(toggleKey) : isOpen(key);
   const sel = hits.some((t) => t.id === state.selected);
   const r = row(depth, `${hits.length ? "hit" : inner ? "path" : "muted"} sym${sel ? " sel" : ""}`);
   const groups = new Set(hits.map((t) => t.group));
