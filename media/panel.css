@@ -162,8 +162,8 @@ details.group > summary { border-left: 4px solid var(--tone); background: color-
   max-height: calc(100vh - var(--headH, 120px) - 16px); overflow: auto;
   border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 4px 10px;
   background: var(--vscode-sideBar-background, var(--card));
-  /* 50 % larger than the UI text (user, 2026-12-10): the tree is read, not glanced at. */
-  font: calc(var(--vscode-font-size, 13px) * 1.5)/1.4 var(--vscode-font-family, sans-serif);
+  /* 1.5x the UI text by default, "Tree text" slider from 0.8x to 2x (user, 2026-12-10). */
+  font: calc(var(--vscode-font-size, 13px) * var(--treeScale, 1.5))/1.4 var(--vscode-font-family, sans-serif);
 }
 .tree-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
 .tree-head .label { margin: 0; }
@@ -200,4 +200,5 @@ body.vscode-light .trow.hit .tname { color: hsl(var(--hue, 210) 70% 36%); }
 
 .slider { display: inline-flex; align-items: center; gap: 6px; font-size: .85em; color: var(--muted); }
 .slider input { width: 120px; accent-color: var(--accent); }
-.tree-head .btn, .tree-head .label { font-size: .7em; }
+.tree-head .btn { font-size: .7em; }
+.tree-head .label { font-size: .8em; }

@@ -24,13 +24,15 @@ interface State {
   treeOpen: string[]; treeOnly: boolean; treeSeed: string; treeHidden: boolean;
   /** Pixel widths from the sliders: a tile's minimum width, the tree's width. */
   tileW: number; treeW: number;
+  /** Tree text size as a multiple of the UI text. */
+  treeScale: number;
   /** The tile looked at last, marked in both views. */
   selected: string;
 }
 
 const vscode = acquireVsCodeApi();
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460,
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5,
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -59,14 +61,14 @@ function htmlEl(tag: "div" | "span" | "p", cls: string, html: string): HTMLEleme
 }
 
 /** A width slider bound to a CSS variable; the value is remembered. */
-function slider(label: string, title: string, key: "tileW" | "treeW", min: number, max: number): HTMLElement {
+function slider(label: string, title: string, key: "tileW" | "treeW" | "treeScale", min: number, max: number, step = 10): HTMLElement {
   const box = el("label", "slider");
   box.title = title;
   const input = el("input");
   input.type = "range";
   input.min = String(min);
   input.max = String(max);
-  input.step = "10";
+  input.step = String(step);
   input.value = String(state[key]);
   input.addEventListener("input", () => {
     state[key] = Number(input.value);
@@ -80,6 +82,7 @@ function slider(label: string, title: string, key: "tileW" | "treeW", min: numbe
 function applyWidths(): void {
   document.documentElement.style.setProperty("--tileW", `${state.tileW}px`);
   document.documentElement.style.setProperty("--treeW", `${state.treeW}px`);
+  document.documentElement.style.setProperty("--treeScale", String(state.treeScale ?? 1.5));
 }
 applyWidths();
 
@@ -131,7 +134,10 @@ function render(): void {
   tools.appendChild(button("Expand all", "Open every group and tile", () => setAll(true)));
   tools.appendChild(button("Collapse all", "Close every group, tile and code segment", () => setAll(false)));
   tools.appendChild(slider("Tiles", "How wide a tile is; wider tiles mean fewer per row", "tileW", 220, 1000));
-  if (!state.treeHidden) tools.appendChild(slider("Tree", "How wide the project tree is", "treeW", 260, 1000));
+  if (!state.treeHidden) {
+    tools.appendChild(slider("Tree", "How wide the project tree is", "treeW", 260, 1000));
+    tools.appendChild(slider("Tree text", "How large the tree's text is", "treeScale", 0.8, 2, 0.05));
+  }
   tools.appendChild(button(state.treeHidden ? "Show tree" : "Hide tree", "The project tree on the left: where each tile lives",
     () => { state.treeHidden = !state.treeHidden; save(); render(); }, "quiet"));
   tools.appendChild(button("JSON", "Open the lens file", () => vscode.postMessage({ type: "raw" }), "quiet"));
