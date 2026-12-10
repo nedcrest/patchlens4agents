@@ -1,6 +1,6 @@
 ---
 name: lens
-description: Draw a lens of a task — the map of the code it touches (files, classes, methods, CTEs, dbt models), with a caption each and the changes you propose — as a YAML file the user opens in VS Code (PatchLens). Use during discovery of any task with a ticket or a CONTEXT.md, when you propose a plan, and when the user asks for a lens ("/lens", "намалюй лінзу", "покажи на лінзі").
+description: Draw a lens of a task — the map of the code it touches (files, classes, methods, CTEs, dbt models), with a caption each and the changes you propose — as a YAML file the user opens in VS Code (PatchLens); and after each commit of the task, a note of why each change was made. Use during discovery of any task with a ticket or a CONTEXT.md, when you propose a plan, after committing on a task, before pushing, and when the user asks for a lens ("/lens", "намалюй лінзу", "покажи на лінзі").
 ---
 
 # Lens
@@ -107,6 +107,23 @@ dbt, Kotlin (DSL blocks), YAML, TOML: `references/symbols.md`. A full real lens:
 - Paths start at the folder that holds `.analysis`: with `~/src/.analysis`,
   `billing/jobs/x.py`; with `<repo>/.analysis`, `dags/x.py`.
 - English, technical, like CONTEXT.md.
+
+## Commits and push
+
+PatchLens is a visualiser: git knows *what* changed; only you know *why*.
+
+- **After each commit on the task**, in the repository: `patchlens
+  note-commit` (HEAD, or a rev). Git fills `lens/commits/<sha>.yaml` with the
+  changes per function / class. Write `why` for the commit and for each change
+  — one sentence, what it is *for* — and `tile: <id>` when a change carries
+  out an analysis tile (give that tile an `id`). A rerun keeps your whys.
+- **Before pushing**: `patchlens commits` until every commit is ✓. The tab's
+  "Before push" view is what he reviews.
+- **Once per repository**: `patchlens hooks install` — pre-commit, post-commit
+  and pre-push reminders; they never block.
+- The lens is found from the branch name (`SHOP-1234-…`). On a default branch,
+  `git config patchlens.lens <task folder>`, and `git: [{ since: <sha> }]` in
+  the lens says where the task's commits start.
 
 ## Lens and CONTEXT.md
 
