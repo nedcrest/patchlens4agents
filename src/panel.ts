@@ -258,7 +258,7 @@ export class LensPanel {
       case "code": return this.sendCode(m.id, m.gen);
       case "open": return this.openInEditor(m.id);
       case "raw": {
-        await vscode.window.showTextDocument(this.uri, { viewColumn: vscode.ViewColumn.Beside });
+        await showOnce(await vscode.workspace.openTextDocument(this.uri), false);
         return;
       }
     }
@@ -306,7 +306,7 @@ export class LensPanel {
       return;
     }
     const { at } = r;
-    const editor = await vscode.window.showTextDocument(at.doc, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+    const editor = await showOnce(at.doc, false);
     if (!at.block) return;
     const range = new vscode.Range(at.block.start, 0, at.block.end, at.doc.lineAt(at.block.end).text.length);
     editor.selection = new vscode.Selection(range.start, range.start);
@@ -326,7 +326,7 @@ export class LensPanel {
       void vscode.window.showWarningMessage(`PatchLens: ${rel} is gone`);
       return;
     }
-    const editor = await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+    const editor = await showOnce(doc, true);
     if (line === undefined) return;
     const last = Math.min(end ?? line, doc.lineCount - 1);
     const range = new vscode.Range(line, 0, last, doc.lineAt(last).text.length);
@@ -369,4 +369,15 @@ function renderDiff(oldText: string, newText: string): string {
     }
   }
   return `<div class="diff">${rows.join("")}</div>`;
+}
+
+/**
+ * Show a document beside the lens — once. A second click must not open a
+ * second tab: once the file is open, the focus is in its column, and "beside"
+ * from there is yet another column. So a document already visible is shown
+ * where it is.
+ */
+async function showOnce(doc: vscode.TextDocument, preview: boolean): Promise<vscode.TextEditor> {
+  const there = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === doc.uri.toString());
+  return vscode.window.showTextDocument(doc, { viewColumn: there?.viewColumn ?? vscode.ViewColumn.Beside, preview });
 }
