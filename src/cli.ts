@@ -21,8 +21,8 @@ import * as path from "node:path";
 import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
-import { judge, readApprovals } from "./approvals";
-import { readInputs, updateInput } from "./inputs";
+import { judge, readApprovals, type Verdict } from "./approvals";
+import { readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { commitChanges, commitMessage, currentBranch, headsOf, indexOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
@@ -45,6 +45,10 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
+  patchlens wait --for commit|push|pr [--timeout 30m]
+                                           block until he approves that stage or comments (exit 0 approved,
+                                           4 comment, 3 timed out); run it in the background — it is a wake-up,
+                                           not an approval: check with 'approved' after
   patchlens inputs [--all]                 his comments in the lens (open ones); read them before each step
   patchlens inputs seen|done <id> [--reply "…"]   mark one, with the answer he will read under it
   patchlens pr-draft [--force]             write lens/pr.md from the lens and the notes: the PR text he will approve
@@ -71,6 +75,7 @@ async function main(argv: string[]): Promise<number> {
     case "approved": return approved(args);
     case "pr-draft": return prDraft(args);
     case "inputs": return inputsCmd(args);
+    case "wait": return waitCmd(args);
     case "hooks": return hooksCmd(args);
     case "hook": return hook(args);
     case undefined: case "help": case "--help": case "-h":
@@ -375,28 +380,6 @@ async function precommitWhys(dir: string): Promise<CommitNote | undefined> {
   return existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
 }
 
-/**
- * `patchlens approved push|pr`: whether he approved this, for exactly the
- * HEADs there are now. Exit 0 approved, 1 not (or stale). There is no
- * `approve` command on purpose: only he approves, in the tab.
- */
-async function approved(args: Args): Promise<number> {
-  const kind = args._[1];
-  if (kind !== "commit" && kind !== "push" && kind !== "pr") { console.error("usage: patchlens approved commit | push | pr"); return 2; }
-  const dir = await lensDirFor(args);
-  const loaded = dir && await loadLensIn(dir);
-  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
-  const now = {
-    index: kind === "commit" ? await indexOf(loaded.base, loaded.lens.repos) : undefined,
-    text: kind === "pr" ? await fs.readFile(path.join(dir, "pr.md"), "utf8").catch(() => undefined) : undefined,
-  };
-  const v = judge(await readApprovals(dir), kind, await headsOf(loaded.base, loaded.lens.repos), now);
-  console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);
-  if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
-  const stage = { commit: ["Pre-commit", "commit"], push: ["Before push", "push"], pr: ["PR", "open the PR"] }[kind];
-  if (!v.ok) console.log(dim(`  ask him to look at "${stage[0]}" in the lens and approve — do not ${stage[1]} before`));
-  return v.ok ? 0 : 1;
-}
 
 /**
  * `patchlens pr-draft`: lens/pr.md from what the lens already knows — the
@@ -469,6 +452,93 @@ async function inputsCmd(args: Args): Promise<number> {
     if (x.reply) console.log(dim(`    ↳ ${x.reply}`));
   }
   return 0;
+}
+
+type Stage = "commit" | "push" | "pr";
+const isStage = (s: unknown): s is Stage => s === "commit" || s === "push" || s === "pr";
+
+/** Whether his latest approval of a stage holds for exactly what is there now —
+ *  the one check `approved` and `wait` share. */
+async function stageVerdict(dir: string, base: string, repos: string[], kind: Stage): Promise<Verdict> {
+  const now = {
+    index: kind === "commit" ? await indexOf(base, repos) : undefined,
+    text: kind === "pr" ? await fs.readFile(path.join(dir, "pr.md"), "utf8").catch(() => undefined) : undefined,
+  };
+  return judge(await readApprovals(dir), kind, await headsOf(base, repos), now);
+}
+
+/**
+ * `patchlens approved commit|push|pr`: whether he approved, in the lens,
+ * exactly what is there now. Exit 0 approved, 1 not (or stale). There is no
+ * `approve` command on purpose: only he approves, in the tab.
+ */
+async function approved(args: Args): Promise<number> {
+  const kind = args._[1];
+  if (!isStage(kind)) { console.error("usage: patchlens approved commit | push | pr"); return 2; }
+  const dir = await lensDirFor(args);
+  const loaded = dir && await loadLensIn(dir);
+  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  const v = await stageVerdict(dir, loaded.base, loaded.lens.repos, kind);
+  console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);
+  if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
+  const stage = { commit: ["Pre-commit", "commit"], push: ["Before push", "push"], pr: ["PR", "open the PR"] }[kind];
+  if (!v.ok) console.log(dim(`  ask him to look at "${stage[0]}" in the lens and approve — do not ${stage[1]} before`));
+  return v.ok ? 0 : 1;
+}
+
+/** Comments he left since the wait began. */
+async function newComments(dir: string, seen: Set<string>): Promise<Input[]> {
+  return (await readInputs(dir)).filter((x) => !seen.has(x.id) && x.status === "open");
+}
+
+/**
+ * `patchlens wait --for commit|push|pr [--timeout 30m]`: block until he acts in
+ * the lens — the approval of that stage, or a new comment — and say which.
+ * Already approved: returns at once. Checks once a second inside this process,
+ * so an agent running it in the background spends nothing while he thinks.
+ * Waking up is not an approval: the agent still runs `patchlens approved`.
+ * Exit 0 approved, 4 a new comment (read it: patchlens inputs), 3 timed out.
+ */
+async function waitCmd(args: Args): Promise<number> {
+  const kind = args.for;
+  if (!isStage(kind)) { console.error("usage: patchlens wait --for commit | push | pr [--timeout 30m]"); return 2; }
+  const dir = await lensDirFor(args);
+  const loaded = dir && await loadLensIn(dir);
+  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  const deadline = Date.now() + parseDuration(typeof args.timeout === "string" ? args.timeout : "30m");
+  const seen = new Set((await readInputs(dir)).map((x) => x.id));
+  for (;;) {
+    if ((await stageVerdict(dir, loaded.base, loaded.lens.repos, kind)).ok) return wokeApproved(kind);
+    const fresh = await newComments(dir, seen);
+    if (fresh.length) return wokeComment(fresh);
+    if (Date.now() > deadline) return wokeTimeout(kind, args.timeout);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+function wokeApproved(kind: Stage): number {
+  console.log(`approved ${kind} — check it with: patchlens approved ${kind}`);
+  return 0;
+}
+
+function wokeComment(fresh: Input[]): number {
+  for (const x of fresh) console.log(`comment ${x.id} (${x.where}): ${x.text}`);
+  console.log("a comment, not an approval — read and answer: patchlens inputs");
+  return 4;
+}
+
+function wokeTimeout(kind: Stage, timeout: unknown): number {
+  console.log(`still waiting for "${kind}" after ${typeof timeout === "string" ? timeout : "30m"} — tell him which stage waits, and stop`);
+  return 3;
+}
+
+
+/** "30m", "90s", "1h", or minutes as a bare number. */
+function parseDuration(s: string): number {
+  const m = /^(\d+(?:\.\d+)?)\s*(s|m|h)?$/.exec(s.trim());
+  if (!m) return 30 * 60_000;
+  const n = Number(m[1]);
+  return n * (m[2] === "s" ? 1000 : m[2] === "h" ? 3_600_000 : 60_000);
 }
 
 // ─────────────────────────────── hooks ───────────────────────────────

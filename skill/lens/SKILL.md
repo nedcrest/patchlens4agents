@@ -18,6 +18,12 @@ description: Draw a lens of a task — the map of the code it touches (files, cl
 - **Not approved, or stale → stop**, tell him which stage waits for him
   ("Pre-commit", "Before push", "PR" in the lens), and do nothing past it.
 - Never write `approvals.jsonl` yourself. Only he approves, in the tab.
+- **Read the check's own exit code.** Run `patchlens approved …` on its own,
+  and act only if *it* exits 0 — never pipe it (`… | head && git commit`): the
+  pipe's status is the last command's, and a refusal slips through. (Done once,
+  2026-12-10; the commit was undone.)
+- **When `patchlens wait` wakes you, read what it printed first.** Exit 4 is
+  his comment, not an approval.
 
 A lens is `.analysis/<TASK-ID>-<slug>/lens/analysis.yaml`, beside the
 repositories. The PatchLens extension draws it in a VS Code tab: the extract on
@@ -155,6 +161,15 @@ you act**. Details and edge cases: `references/timeline.md`.
    approves the push and the PR.**
 6. **`patchlens approved push` = 0 → push.** **`patchlens approved pr` = 0 →**
    the draft PR, exactly as in `references/timeline.md`.
+
+**At every stop, wait — do not poll.** Run `patchlens wait --for
+commit|push|pr` **in the background** (in Claude Code: a background shell
+command; you are woken when it ends). It blocks, at no cost, until he acts:
+exit 0 — he approved: run `patchlens approved …` and go on; exit 4 — a new
+comment: `patchlens inputs`, answer, then wait again; exit 3 — timed out
+(30 min): tell him which stage waits, and stop. Waking up is not an approval.
+If you cannot run a command in the background, do not wait in the
+foreground — stop and tell him which stage waits.
 
 Once per repository: `patchlens hooks install` — reminders, never blocking.
 The lens is found from the branch name (`SHOP-1234-…`), else `git config

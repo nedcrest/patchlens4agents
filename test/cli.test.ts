@@ -201,3 +201,47 @@ test("approved commit: the CLI judges his approval against the staged tree", () 
   assert.equal(after.status, 1);                                            // staged something else
   assert.match(after.stdout, /staged .* changed after he approved/);
 });
+
+test("wait: wakes on his approval, on a new comment, and gives up at the timeout", async () => {
+  const { spawn } = await import("node:child_process");
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-wait-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const lensDir = path.join(base, ".analysis/T-4-x/lens");
+  mkdirSync(lensDir, { recursive: true });
+  writeFileSync(path.join(lensDir, "analysis.yaml"), head + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n");
+  g("add", "x.py");
+  const waitFor = (...extra: string[]) => new Promise<{ code: number | null; out: string }>((resolve) => {
+    const p = spawn(process.execPath, [cli, "wait", "--for", "commit", "--lens", ".analysis/T-4-x", ...extra], { cwd: base, env: { ...process.env, PWD: base } });
+    let out = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.on("exit", (code) => resolve({ code, out }));
+  });
+
+  // A comment while waiting: exit 4, with the comment.
+  const w1 = waitFor("--timeout", "20s");
+  setTimeout(() => writeFileSync(path.join(lensDir, "inputs.jsonl"),
+    JSON.stringify({ id: "c1", at: "t", phase: "precommit", target: "x", where: "x.py › f", text: "why two?", status: "open" }) + "\n"), 1200);
+  const r1 = await w1;
+  assert.equal(r1.code, 4, r1.out);
+  assert.match(r1.out, /comment c1 .*why two\?/);
+
+  // His approval while waiting: exit 0.
+  const w2 = waitFor("--timeout", "20s");
+  const tree = g("write-tree").stdout.trim(), headSha = g("rev-parse", "HEAD").stdout.trim();
+  setTimeout(() => writeFileSync(path.join(lensDir, "approvals.jsonl"),
+    JSON.stringify({ kind: "commit", at: "t", heads: { "": headSha }, commits: [], index: { "": tree } }) + "\n"), 1200);
+  const r2 = await w2;
+  assert.equal(r2.code, 0, r2.out);
+  assert.match(r2.out, /approved commit/);
+
+  // Something else staged: the approval is stale, so it waits — and times out.
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 3\n");
+  g("add", "x.py");
+  const r3 = await waitFor("--timeout", "2s");
+  assert.equal(r3.code, 3, r3.out);
+  assert.match(r3.out, /still waiting/);
+});
