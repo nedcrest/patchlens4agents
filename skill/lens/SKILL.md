@@ -1,0 +1,120 @@
+---
+name: lens
+description: Draw a lens of a task — the map of the code it touches (files, classes, methods, CTEs, dbt models), with a caption each and the changes you propose — as a YAML file the user opens in VS Code (PatchLens). Use during discovery of any task with a ticket or a CONTEXT.md, when you propose a plan, and when the user asks for a lens ("/lens", "намалюй лінзу", "покажи на лінзі").
+---
+
+# Lens
+
+A lens is `.analysis/<TASK-ID>-<slug>/lens/analysis.yaml`, beside the
+repositories. The PatchLens extension draws it in a VS Code tab: the extract on
+top, groups as dropdowns, tiles with a caption and the code behind a toggle, and
+a project tree on the left with every element the task touches coloured by its
+group. The user thinks visually and works on codebases too big to hold in his
+head; the lens is how he sees a task. **A lens he has to debug is worse than
+none** — so you check it before he sees it.
+
+## When
+
+- Discovery of a task with a ticket: start the lens when you start reading code,
+  next to CONTEXT.md (after `jira-corpus`, before or with `save-context`).
+- You propose a plan: add `status: proposed` tiles with the change and its why.
+- He asks for one.
+
+Not for a one-file fix or a question answered in a sentence.
+
+## Steps
+
+1. **Where.** `patchlens where <TASK-ID> [slug]` prints the folder (an existing
+   `<TASK-ID>-*` folder wins). New: `patchlens init <TASK-ID> <slug> --title "…"
+   --agent "<you>"`. Task id as in `save-context`: the Jira key;
+   `<repo>-PR-<N>` for work on someone else's pull request; otherwise ask.
+   `--root <dir>` when the nearest `.analysis` up from the cwd is not the one.
+2. **Grow it while you read.** The moment a piece of code turns out to matter,
+   add its tile (Edit the YAML). Not at the end from memory.
+3. **Group by flow, in explanation order** — the order you would explain it in:
+   config → build → serve; source → staging → mart; DAG → landing → model →
+   export. Never alphabetical.
+4. **Check.** `patchlens check <lens folder>` until `0 problems`. It resolves
+   every symbol with the extension's resolver and prints the lines it found:
+   read them — a symbol can resolve to the wrong block. Fix warnings unless you
+   can say why not.
+5. **Extract last.** Three short paragraphs: the task, what was found, the plan.
+6. **Tell him** where it is, how many tiles, and what to open first.
+
+## The shape
+
+```yaml
+# yaml-language-server: $schema=<written by patchlens init>
+version: 1
+task: SHOP-1234
+title: "Invoice import → split the weekly pull"
+created: 2026-12-10
+agent: "Claude Code (opus-5.5)"
+extract: |
+  **The task:** …  **What was found:** …  **The plan:** …
+groups:
+  - title: "1 · Ingestion — where the file comes from"
+    summary: One sentence: why this group matters to the task.
+    tiles:
+      - id: pull                                   # only when something links here
+        title: InvoicePull.download
+        path: billing/jobs/invoices/pull.py   # from the folder holding .analysis
+        symbol: InvoicePull.download               # dotted; see references/symbols.md
+        summary: Downloads one week per run; the retry wraps the whole week, not a day.
+        links: [{ to: stg, label: feeds }]
+        tiles: []                                  # children: methods of a class, CTEs of a model
+      - id: stg
+        title: stg_invoices
+        dbt: stg_invoices                     # a dbt model by name, instead of path
+        symbol: deduplicated                       # a CTE in it
+        summary: Keeps the latest copy of each invoice; this is where duplicates die.
+  - title: "2 · Proposed"
+    tiles:
+      - title: Retry per day
+        path: billing/jobs/invoices/pull.py
+        symbol: InvoicePull.download
+        status: proposed
+        summary: Retry each day separately, so one bad day stops costing the week.
+        change:
+          why: A failed Tuesday currently re-downloads Monday too.
+          old: |
+            for attempt in retry(3):
+                rows = self.fetch_week(week)
+          new: |
+            rows = [r for day in week.days for r in retry(3)(self.fetch_day)(day)]
+```
+
+Every field: `references/format.md`. How to name a symbol in Python, SQL/Jinja,
+dbt, Kotlin (DSL blocks), YAML, TOML: `references/symbols.md`. A full real lens:
+`references/example-python-service.yaml`.
+
+## Rules
+
+- 3–7 top-level groups; at most 40 tiles in one lens.
+- Caption: 1–2 sentences, ≤ 35 words, plain words — **why it matters for this
+  task**, not what the code obviously does. "Walks the repo" is useless;
+  "Walk #2: the same filters as `_chunk_repo`, so the two can drift" is the tile.
+- A tile with code has a `symbol`. `range` only where no symbol exists; `check`
+  warns about it.
+- Links only where the flow is not obvious (calls across files, reads, feeds),
+  with a label. Ids only on tiles something links to.
+- Proposed tiles: `change.why` always — the sentence a reviewer needs.
+- Paths start at the folder that holds `.analysis`: with `~/src/.analysis`,
+  `billing/jobs/x.py`; with `<repo>/.analysis`, `dags/x.py`.
+- English, technical, like CONTEXT.md.
+
+## Lens and CONTEXT.md
+
+CONTEXT.md is the narrative — what was read, decided, ruled out, and why. The
+lens is the map — where things are and what is proposed. CONTEXT.md links to
+the lens and does not list files and symbols; the extract does not repeat
+CONTEXT.md's argument. When code changes, both are rewritten, not appended.
+
+## When check fails
+
+- `symbol not found; did you mean X?` — usually a wrong parent or a typo; take
+  the suggestion if it is the same code.
+- `no parser for this file type — use range` — give `range: "12-40"`.
+- `file not found` — the path does not start at the folder holding `.analysis`.
+- `link to 'x', which is not a tile` — give the target an `id`.
+- Schema errors name the field: a misspelt key is an "additional property".

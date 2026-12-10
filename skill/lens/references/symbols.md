@@ -1,0 +1,24 @@
+# Naming a symbol so it resolves
+
+In VS Code the language server is asked first; `patchlens check` and files
+without a server use PatchLens's own parsing, described here. If `check`
+resolves it, the tab will.
+
+| language | symbol | resolves to |
+|---|---|---|
+| Python | `Loader`, `Loader.login`, `TIMEOUT` | class / def by indentation, decorators included; module or class attributes; a triple-quoted constant whole |
+| Kotlin, TS, Java… | `Exporter.export`; an extension `fun String.clean()` inside `Exporter` is `Exporter.clean` | declaration to its closing brace; bodiless classes and `fun f() = …` to the end of the expression |
+| Kotlin DSL | `"weekly_sales"."orders"` or `weekly_sales.orders` | a block by its label: `report("weekly_sales") { table("orders") { … } }` |
+| SQL | `cleaned` | the CTE `cleaned as ( … )`, by its parentheses |
+| Jinja / dbt macros | `cents` | `{% macro cents(…) %}` … `{% endmacro %}` (also test, snapshot, materialization) |
+| dbt model | `dbt: stg_orders` (+ `symbol:` a CTE) | the model's file, found by name under the base folder |
+| YAML (dbt schema) | `stg_orders`, `stg_orders.columns.id`, `models` | a `- name:` item or a key, by indentation |
+| TOML / INI | `repos`, `repos.entries`, `storage.data_dir` | a table with its sub-tables; every `[[x]]` block; a key |
+| anything else | — | use `range` |
+
+Dotted names resolve each part inside the block of the part before, so
+`Loader.login` will not match a top-level `login`.
+
+`check` prints the first and last line of each block. Read them: a symbol can
+resolve to a block you did not mean (a CTE name reused in a comment line, a
+DSL label used twice).

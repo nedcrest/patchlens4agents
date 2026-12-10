@@ -1,0 +1,267 @@
+# A real lens (mcp-codebase, 2026-12-10). Paths start at the mcp-codebase folder, which holds its .analysis.
+version: 1
+title: mcp-codebase → an MCP server for any source
+created: 2026-12-10
+agent: Claude Code (opus-5.5)
+extract: |-
+  **The task:** today the server indexes *folders on disk* (git repos, optionally at a ref). Make it index **any source** — a docs folder, a wiki export, a bucket — through configuration, not code.
+
+  **What was found:** the whole pipeline downstream of *reading files* already speaks only `Chunk` (repo, file, line, text). Search, rerank, `read_chunk` and `find_references` read the index, never the disk. The "a source is a git folder" assumption sits in **four places**: `RepoEntry`, `_resolve_source`, and two copies of the same directory walk (`_chunk_repo` for full builds, `scan_repo` for incremental ones).
+
+  **The plan:** one `Source` seam — *list files with fingerprints, read one* — with the folder as its first kind; both walkers call it. Repository-specific tools (dbt, IAM, Terraform) stay folder-only and say so.
+groups:
+  - title: 1 · Configuration — what the server is told
+    summary: Everything about *which* sources exist lives in `config.toml`, read into dataclasses by `config.py`.
+    tiles:
+      - id: repo-entry
+        title: RepoEntry
+        path: src/codebase_mcp/config.py
+        symbol: RepoEntry
+        summary: "One indexed source today: an alias, a folder, and `source` = `working_tree` or a git ref. **This is the type a `Source` replaces.**"
+        details: "`deploy_skills` and `rule_scope` belong to the aggregator (skills and rules deployed into `~/.claude`), not to indexing — a `Source` should not carry them; they can stay on a repo-kind source only."
+        tags:
+          - the assumption
+        links:
+          - to: resolve-source
+            label: used by
+      - id: config-repos
+        title: "[repos] in config.toml"
+        path: config.toml
+        summary: Global walk settings (excluded folders, extensions, max file size) and the `[[repos.entries]]` list. A new `kind` key per entry is where *any source* starts.
+        tags:
+          - config
+        symbol: repos
+      - id: tools-config
+        title: ToolsConfig
+        path: src/codebase_mcp/config.py
+        symbol: ToolsConfig
+        summary: Which repo each repository-specific tool reads (`dbt_repo`, `iam_repo`, `terraform_repos`). Empty disables the tool — already the right shape.
+        links:
+          - to: resolve-tool-repo
+            label: read by
+      - id: resolve-tool-repo
+        title: resolve_tool_repo
+        path: src/codebase_mcp/config.py
+        symbol: resolve_tool_repo
+        summary: "The one way a tool finds its folder, with an error naming the key to set. Needs one more check: the alias must be a *folder* source."
+        status: proposed
+        change:
+          why: A dbt or IAM tool pointed at a non-folder source would otherwise fail deep inside, with a path error.
+          old: |2-
+                for e in cfg.repos.entries:
+                    if e.alias == alias:
+                        return e.root
+          new: |2-
+                for e in cfg.repos.entries:
+                    if e.alias == alias:
+                        if e.kind != "folder":
+                            raise ToolRepoNotConfigured(
+                                f"[tools] {key} = '{alias}' is a {e.kind} source; this tool reads a folder"
+                            )
+                        return e.root
+  - title: 2 · Build — from sources to an index
+    summary: "`codebase-mcp-build`: resolve each source, walk it, chunk every file, embed, write FAISS + BM25 + SQLite, swap in atomically."
+    tiles:
+      - id: build
+        title: _build
+        path: src/codebase_mcp/index/build.py
+        symbol: _build
+        summary: "The full build, step by step: pre-flight, `git fetch`, resolve source, chunk per repo, embed, sparse index, smoke test, atomic swap."
+        details: "Errors are isolated per repo: one failing source is reported and skipped, the build goes on. Keep that property when sources stop being folders — a wiki that times out must not sink the code index."
+        links:
+          - to: resolve-source
+            label: step 4
+          - to: chunk-repo
+            label: step 5
+      - id: build-incremental
+        title: _build_incremental
+        path: src/codebase_mcp/index/build.py
+        symbol: _build_incremental
+        summary: Re-embeds only files whose fingerprint changed. Walks sources through `scan_repo` — the *second* walker.
+        links:
+          - to: scan-repo
+            label: walks with
+      - id: resolve-source
+        title: _resolve_source
+        path: src/codebase_mcp/index/build.py
+        symbol: _resolve_source
+        summary: "Turns a `RepoEntry` into a folder: the working tree as is, or a detached `git worktree` at a ref. **Folder-and-git, by construction.**"
+        tags:
+          - the assumption
+      - id: chunk-repo
+        title: _chunk_repo
+        path: src/codebase_mcp/index/build.py
+        symbol: _chunk_repo
+        summary: "Walk #1: `os.walk`, filter by extension and size, chunk each file, fingerprint it. Full builds only."
+        tags:
+          - the assumption
+          - duplicate
+        links:
+          - to: chunk-file
+            label: calls
+          - to: scan-repo
+            label: same walk as
+      - id: scan-repo
+        title: scan_repo
+        path: src/codebase_mcp/index/manifest.py
+        symbol: scan_repo
+        summary: "Walk #2: the same `os.walk` and filters, but hashing deferred for the incremental diff. Two walkers can drift apart — one already does not know about the other."
+        tags:
+          - the assumption
+          - duplicate
+      - id: chunk-file
+        title: chunk_file
+        path: src/codebase_mcp/chunking/dispatch.py
+        symbol: chunk_file
+        summary: "Picks a chunker by extension and `[chunking.strategies]`: AST for Python, blocks for Terraform, dbt models for SQL, headings for Markdown, a sliding window otherwise."
+        details: It takes a **file path** and opens the file itself. For a non-disk source the cleanest cut is to pass *text plus a name* — every chunker already works on text after its first line.
+        links:
+          - to: chunk
+            label: returns
+        tiles:
+          - title: chunk_python
+            path: src/codebase_mcp/chunking/python.py
+            symbol: chunk_python
+            summary: One chunk per top-level function and class, from the AST; imports optionally prepended.
+          - title: chunk_markdown
+            path: src/codebase_mcp/chunking/yaml_md.py
+            symbol: chunk_markdown
+            summary: One chunk per heading section — the chunker docs and wiki sources will lean on most.
+      - id: chunk
+        title: Chunk
+        path: src/codebase_mcp/chunking/base.py
+        symbol: Chunk
+        summary: "The unit everything downstream speaks: `repo`, `file`, `line`, `type`, `name`, `text`. **Nothing after this point knows where the text came from** — that is why the change can stay small."
+        tags:
+          - the seam
+      - id: schema
+        title: SQLite schema
+        path: src/codebase_mcp/index/store.py
+        symbol: SCHEMA
+        summary: "`chunks` and the per-file `files` manifest, both keyed by `repo` + path. A source alias fits in `repo` unchanged; no migration needed."
+  - title: 3 · Search — from a question to chunks
+    summary: "The MCP server: tools offered from config, a lazily loaded retriever, dense + BM25 fused, optionally reranked. All of it reads the index only."
+    tiles:
+      - id: tool-list
+        title: tool_list
+        path: src/codebase_mcp/server.py
+        symbol: tool_list
+        summary: Offers only tools whose repository is configured, each described with the aliases actually indexed — the agent never sees a tool that cannot work.
+        links:
+          - to: dispatch
+            label: then
+      - id: dispatch
+        title: dispatch
+        path: src/codebase_mcp/server.py
+        symbol: dispatch
+        summary: Runs the named tool; the retriever (models, FAISS) is loaded on the first call, so the MCP handshake is instant.
+        links:
+          - to: get-retriever
+            label: loads
+      - id: get-retriever
+        title: get_retriever
+        path: src/codebase_mcp/retrieval/factory.py
+        symbol: get_retriever
+        summary: Hybrid or dense, wrapped in the reranker when enabled — all from `config.toml`.
+        links:
+          - to: hybrid-search
+            label: builds
+      - id: hybrid-search
+        title: HybridRetriever.search
+        path: src/codebase_mcp/retrieval/hybrid.py
+        symbol: HybridRetriever.search
+        summary: Dense top-k from FAISS, sparse top-k from BM25, fused, then rows fetched from SQLite by id. Source-agnostic already.
+        links:
+          - to: rrf
+            label: fuses with
+      - id: rrf
+        title: reciprocal_rank_fusion
+        path: src/codebase_mcp/retrieval/fusion.py
+        symbol: reciprocal_rank_fusion
+        summary: Each list votes `1 / (k + rank)`; k = 60. Ranks, not scores, so dense and BM25 need no common scale.
+  - title: 4 · Repository-specific tools — stay folder-only
+    summary: These read files straight from a repository, not from the index. They keep working for folder sources and must refuse the rest clearly.
+    open: false
+    tiles:
+      - title: dbt_lineage._dbt_repo_root
+        path: src/codebase_mcp/tools/dbt_lineage.py
+        symbol: _dbt_repo_root
+        summary: Finds the dbt repo through `resolve_tool_repo`, then reads `target/manifest.json` from disk.
+        links:
+          - to: resolve-tool-repo
+            label: via
+      - title: iam_for._build_index
+        path: src/codebase_mcp/tools/iam_for.py
+        symbol: _build_index
+        summary: Reads `projects/<project>/values.yaml` — one organisation's Helm layout, documented as the supported format.
+        links:
+          - to: resolve-tool-repo
+            label: via
+      - title: build_tf_graph
+        path: src/codebase_mcp/terraform/build.py
+        symbol: build_tf_graph
+        summary: Parses HCL from the folders listed in `[tools] terraform_repos` into a resource graph.
+  - title: 5 · Proposed — one Source seam
+    summary: 'The smallest change that makes "any source" true: a protocol, the folder as its first kind, both walkers through it.'
+    tiles:
+      - id: source-protocol
+        title: Source (new)
+        summary: "What any source must answer: *which files do you have, with fingerprints* and *give me one file's text*. A folder, a git ref, a docs export or a bucket each implement these two."
+        status: proposed
+        change:
+          why: Everything after `Chunk` is already source-agnostic; this moves the last folder-shaped code behind one interface.
+          new: |-
+            # src/codebase_mcp/sources/base.py
+            class Source(Protocol):
+                alias: str
+
+                def files(self) -> Iterator[FileFingerprint]:
+                    """Every indexable file, with mtime and size; hashing stays lazy."""
+
+                def read(self, path: str) -> str:
+                    """One file's text."""
+
+
+            def make_source(entry: RepoEntry, cfg: Config, worktree_root: Path) -> Source:
+                if entry.kind == "folder":
+                    return FolderSource(entry, cfg, worktree_root)   # today's behaviour
+                raise ValueError(f"{entry.alias}: unknown source kind '{entry.kind}'")
+        links:
+          - to: chunk-repo
+            label: replaces the walk in
+          - to: scan-repo
+            label: and in
+      - title: RepoEntry gets a kind
+        path: src/codebase_mcp/config.py
+        symbol: RepoEntry
+        summary: '`kind = "folder"` by default, so every existing config keeps working unchanged.'
+        status: proposed
+        change:
+          old: |2-
+                alias: str
+                root: Path
+                source: str = "working_tree"
+          new: |2-
+                alias: str
+                root: Path
+                kind: str = "folder"          # folder | … (any source)
+                source: str = "working_tree"  # folder only: working tree or a git ref
+          why: "Existing configs keep working unchanged: every entry without a kind is a folder, as today."
+      - title: One walk instead of two
+        path: src/codebase_mcp/index/build.py
+        symbol: _chunk_repo
+        summary: "`_chunk_repo` asks the source for its files and their text; `scan_repo` becomes `source.files()`. The drift between the two walkers ends."
+        status: proposed
+        change:
+          why: Full and incremental builds would then see exactly the same set of files by construction.
+          old: |2-
+                for dirpath, dirnames, filenames in os.walk(src_root, followlinks=False):
+                    excluder.prune(dirpath, dirnames, str(src_root))
+                    for fname in filenames:
+          new: |2-
+                for fp in source.files():
+                    text = source.read(fp.path)
+                    file_chunks = chunk_text(text, fp.path, source.alias, cfg.chunking)
+        links:
+          - to: chunk-file
+            label: needs text in

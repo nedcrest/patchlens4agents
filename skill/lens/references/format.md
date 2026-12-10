@@ -1,0 +1,51 @@
+# Lens format — every field
+
+The schema is `schema/lens.schema.json` in the PatchLens repository; `patchlens
+check` validates against it. YAML and JSON are both read; write YAML.
+
+## Lens (top level)
+
+| field | required | what |
+|---|---|---|
+| `version` | yes | `1` |
+| `title` | yes | The task in a few words. |
+| `groups` | yes | At least one group. |
+| `task` | | Ticket id (`SHOP-1234`) or `<repo>-PR-<N>`. |
+| `created` | | ISO date. |
+| `agent` | | Who wrote it: `"Claude Code (opus-5.5)"`. |
+| `repos` | | Repository folders the task touches, as paths start. |
+| `extract` | | Markdown, 3–8 lines: task, finding, plan. |
+
+## Group (a dropdown)
+
+| field | required | what |
+|---|---|---|
+| `title` | yes | `"1 · Build — from sources to an index"`: number, name, the why. |
+| `summary` | | One sentence. |
+| `open` | | Open on first view. Default: top-level open, nested closed. |
+| `groups` | | Nested groups. |
+| `tiles` | | Tiles. |
+| `id` | | For reference; rarely needed. |
+
+Each top-level group gets its own colour; everything inside inherits it.
+
+## Tile (a panel)
+
+| field | required | what |
+|---|---|---|
+| `title` | yes | Usually the symbol or file name. |
+| `summary` | yes | The caption: 1–2 sentences, ≤ 35 words, why it matters. Markdown inline. |
+| `details` | | Markdown, shown when the tile opens: traps, numbers, the longer story. |
+| `path` | | File from the folder that holds `.analysis`. |
+| `symbol` | | Dotted name inside the file — see `symbols.md`. |
+| `range` | | `"12-40"` or `{start: 12, end: 40}`, 1-based; only when no symbol fits. |
+| `dbt` | | A dbt model / seed / snapshot / macro by name, instead of `path`. |
+| `status` | | `context` (default), `proposed`, `changed`. |
+| `change` | | For `proposed`: `old` (omit for new code), `new`, `why`. |
+| `links` | | `[id]` or `[{to: id, label: feeds}]` — other tiles this leads to. |
+| `tags` | | Short labels: `the assumption`, `duplicate`, `entry point`. |
+| `tiles` | | Children: methods of a class, CTEs of a model. |
+| `id` | | Needed only when a link points here. Default: `path#symbol`. |
+
+A tile without `path` / `dbt` is a note (no code), e.g. a proposed new file:
+put the new code in `change.new` and the intended path in the title.
