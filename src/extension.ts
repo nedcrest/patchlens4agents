@@ -35,7 +35,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const rescan = async (): Promise<void> => {
     const found = await lenses.refresh();
     await settings.refresh();
-    const now = new Set(found.map((f) => f.uri.fsPath));
+    // A lens still being written reads as broken: it is not "known" yet, so
+    // it opens once it is whole.
+    const now = new Set(found.filter((f) => !f.broken).map((f) => f.uri.fsPath));
     if (!first && vscode.workspace.getConfiguration("patchlens").get<boolean>("autoOpen", true)) {
       const fresh = found.filter((f: LensFile) => !known.has(f.uri.fsPath) && !f.broken);
       for (const f of fresh) open(f.uri, true);
@@ -44,14 +46,25 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     first = false;
   };
 
-  const rewatch = async (): Promise<void> => {
+  // Rewatches run one after another: a settings change and a folder change at
+  // once would otherwise both fill the list and double every watcher.
+  let rewatching: Promise<void> = Promise.resolve();
+  const rewatch = (): Promise<void> => (rewatching = rewatching.then(rewatchNow, rewatchNow));
+  const timers: NodeJS.Timeout[] = [];
+  const rewatchNow = async (): Promise<void> => {
+    timers.forEach(clearTimeout);
+    timers.length = 0;
     watchers.forEach((w) => w.dispose());
     watchers = [];
     for (const root of await analysisRoots()) {
       const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), "*/lens/*.{json,yaml,yml}"));
       let timer: NodeJS.Timeout | undefined;
       // An agent writing a file can fire several events; settle first.
-      const later = () => { clearTimeout(timer); timer = setTimeout(() => void rescan(), 300); };
+      const later = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => void rescan(), 300);
+        timers.push(timer);
+      };
       w.onDidCreate(later);
       w.onDidDelete(later);
       w.onDidChange((uri) => { LensPanel.reloadIfOpen(uri); later(); });

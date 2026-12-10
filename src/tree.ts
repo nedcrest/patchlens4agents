@@ -18,11 +18,20 @@ export async function listDir(base: string, rel: string): Promise<Entry[]> {
   if (!abs) return [];
   let entries: import("node:fs").Dirent[];
   try { entries = await fs.readdir(abs, { withFileTypes: true }); } catch { return []; }
-  return entries
-    .filter((e) => !e.name.startsWith(".") && !(e.isDirectory() && SKIP.has(e.name)))
-    .filter((e) => e.isDirectory() || e.isFile())
-    .map((e) => ({ name: e.name, dir: e.isDirectory() }))
-    .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+  const out: Entry[] = [];
+  for (const e of entries) {
+    if (e.name.startsWith(".")) continue;
+    let dir = e.isDirectory();
+    let file = e.isFile();
+    if (e.isSymbolicLink()) {
+      // Repos in ~/src are often symlinks; follow them for what they point at.
+      const st = await fs.stat(`${abs}/${e.name}`).catch(() => undefined);
+      dir = !!st?.isDirectory();
+      file = !!st?.isFile();
+    }
+    if ((dir && !SKIP.has(e.name)) || file) out.push({ name: e.name, dir });
+  }
+  return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
 }
 
 const LSP_WAIT_MS = 2500;

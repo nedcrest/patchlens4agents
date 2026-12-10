@@ -70,10 +70,22 @@ export class LensPanel {
     return p;
   }
 
-  /** The lens file changed on disk: redraw its tab, if open. */
+  /** The lens file changed on disk: redraw its tab, if open — once the agent
+   *  has finished writing (several change events, a half-written file). */
   static reloadIfOpen(uri: vscode.Uri): void {
-    void LensPanel.open.get(uri.fsPath)?.load();
+    const p = LensPanel.open.get(uri.fsPath);
+    if (!p) return;
+    clearTimeout(p.reloadTimer);
+    p.reloadTimer = setTimeout(() => void p.load(), 250);
   }
+
+  private reloadTimer: NodeJS.Timeout | undefined;
+  /** Each load gets a number; the tab echoes it, so a reply to an older lens is dropped. */
+  private gen = 0;
+  /** Loads run one after another: two at once could finish out of order. */
+  private loading: Promise<void> = Promise.resolve();
+  /** The editor holding the last highlight, cleared when another one is highlighted. */
+  private lastEditor: vscode.TextEditor | undefined;
 
   private constructor(
     private ctx: vscode.ExtensionContext,
@@ -105,7 +117,14 @@ export class LensPanel {
     void this.panel.webview.postMessage(m);
   }
 
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    this.loading = this.loading.then(() => this.loadNow()).catch((e) =>
+      this.post({ type: "error", message: `The lens could not be drawn: ${(e as Error).message}` }));
+    return this.loading;
+  }
+
+  private async loadNow(): Promise<void> {
+    const gen = ++this.gen;
     let text: string;
     try {
       text = await fs.readFile(this.uri.fsPath, "utf8");
@@ -122,7 +141,7 @@ export class LensPanel {
     this.panel.title = this.lens.task ? `${this.lens.task} · lens` : `Lens · ${this.lens.title}`;
     const view = this.view(this.lens);
     view.touched = await this.touched(this.lens);
-    this.post({ type: "lens", lens: view });
+    this.post({ type: "lens", lens: view, gen });
   }
 
   private view(lens: Lens): ViewLens {
@@ -172,20 +191,28 @@ export class LensPanel {
     return out;
   }
 
-  private async onMessage(m: { type: string; id?: string; path?: string; line?: number; end?: number }): Promise<void> {
+  private async onMessage(m: { type: string; id?: string; path?: string; line?: number; end?: number; gen?: number }): Promise<void> {
+    try {
+      await this.handle(m);
+    } catch (e) {
+      void vscode.window.showWarningMessage(`PatchLens: ${(e as Error).message}`);
+    }
+  }
+
+  private async handle(m: { type: string; id?: string; path?: string; line?: number; end?: number; gen?: number }): Promise<void> {
     switch (m.type) {
       case "ready": return this.load();
       case "list": {
-        this.post({ type: "list", path: m.path, entries: await listDir(this.base, m.path ?? "") });
+        this.post({ type: "list", gen: m.gen, path: m.path, entries: await listDir(this.base, m.path ?? "") });
         return;
       }
       case "outline": {
         const r = await fileOutline(this.base, m.path!);
-        this.post({ type: "outline", path: m.path, nodes: r.nodes, via: r.via });
+        this.post({ type: "outline", gen: m.gen, path: m.path, nodes: r.nodes, via: r.via });
         return;
       }
       case "openAt": return this.openAt(m.path!, m.line, m.end);
-      case "code": return this.sendCode(m.id!);
+      case "code": return this.sendCode(m.id!, m.gen);
       case "open": return this.openInEditor(m.id!);
       case "raw": {
         await vscode.window.showTextDocument(this.uri, { viewColumn: vscode.ViewColumn.Beside });
@@ -201,10 +228,10 @@ export class LensPanel {
     return "doc" in at ? { tile, at } : at;
   }
 
-  private async sendCode(id: string): Promise<void> {
+  private async sendCode(id: string, gen?: number): Promise<void> {
     const r = await this.resolve(id);
     if (!("at" in r)) {
-      this.post({ type: "code", id, problem: r.problem });
+      this.post({ type: "code", gen, id, problem: r.problem });
       return;
     }
     const { at } = r;
@@ -222,7 +249,7 @@ export class LensPanel {
       html = `<pre class="plain">${escapeHtml(code)}</pre>`;
     }
     this.post({
-      type: "code", id, html,
+      type: "code", gen, id, html,
       lines: at.block ? `${start + 1}–${fullEnd + 1}` : `whole file, ${at.doc.lineCount} lines`,
       cut: fullEnd > end ? fullEnd - end : 0,
       via: at.via, problem: at.problem,
@@ -241,7 +268,7 @@ export class LensPanel {
     const range = new vscode.Range(at.block.start, 0, at.block.end, at.doc.lineAt(at.block.end).text.length);
     editor.selection = new vscode.Selection(range.start, range.start);
     editor.revealRange(range, range.end.line - range.start.line < 40 ? vscode.TextEditorRevealType.InCenter : vscode.TextEditorRevealType.AtTop);
-    editor.setDecorations(this.highlightDeco, [range]);
+    this.highlight(editor, range);
     if (at.problem) void vscode.window.showWarningMessage(`PatchLens: ${at.problem}`);
   }
 
@@ -262,7 +289,13 @@ export class LensPanel {
     const range = new vscode.Range(line, 0, last, doc.lineAt(last).text.length);
     editor.selection = new vscode.Selection(range.start, range.start);
     editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+    this.highlight(editor, range);
+  }
+
+  private highlight(editor: vscode.TextEditor, range: vscode.Range): void {
+    if (this.lastEditor && this.lastEditor !== editor) this.lastEditor.setDecorations(this.highlightDeco, []);
     editor.setDecorations(this.highlightDeco, [range]);
+    this.lastEditor = editor;
   }
 
   private html(): string {
@@ -273,7 +306,7 @@ export class LensPanel {
     // Shiki colours tokens with style="" attributes, hence 'unsafe-inline' for
     // styles. Scripts stay locked to our one file.
     return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${w.cspSource} https: data:; style-src ${w.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${w.cspSource} data:; style-src ${w.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${css}"></head>
 <body><div id="app"><p class="loading">Reading the lens…</p></div>
