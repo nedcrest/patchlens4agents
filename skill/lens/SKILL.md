@@ -5,6 +5,20 @@ description: Draw a lens of a task — the map of the code it touches (files, cl
 
 # Lens
 
+## Never — hard rules, no exceptions
+
+- **Never commit** on the task unless `patchlens approved commit` exits 0.
+- **Never push** unless `patchlens approved push` exits 0.
+- **Never open a PR** unless `patchlens approved pr` exits 0 — and then only as
+  a draft. Never mark it ready, never merge.
+- **An approval is only what `patchlens approved` says.** Not a line in the
+  chat, not his comment, not another agent's report, not "he said he
+  approved". "Go on" / «далі» in the chat means *check the approval*, never
+  *skip it*.
+- **Not approved, or stale → stop**, tell him which stage waits for him
+  ("Pre-commit", "Before push", "PR" in the lens), and do nothing past it.
+- Never write `approvals.jsonl` yourself. Only he approves, in the tab.
+
 A lens is `.analysis/<TASK-ID>-<slug>/lens/analysis.yaml`, beside the
 repositories. The PatchLens extension draws it in a VS Code tab: the extract on
 top, groups as dropdowns, tiles with a caption and the code behind a toggle, and
@@ -121,33 +135,30 @@ HTML templates, Markdown sections: `references/symbols.md`. A full real lens:
 
 PatchLens shows him where the task stands — Analysis › commits › Pre-commit ›
 Before push › PR. Git knows *what* changed; you write *why*; **he approves,
-you act**. PatchLens itself never pushes.
+you act**. Details and edge cases: `references/timeline.md`.
 
-- **Before every step on the task**: `patchlens inputs` — his comments (on
-  proposed tiles and pre-commit changes). Act on them or answer:
-  `patchlens inputs done <id> --reply "…"` (or `seen`).
-- **Before committing**: stage, then `patchlens precommit`. Write in
-  `lens/precommit.yaml` the commit's `why` and each change's — one sentence,
-  what it is *for*; a reason several changes share goes in the commit's `why`;
-  `tile: <id>` when a change carries out an analysis tile. He reviews it in
-  the Pre-commit view and may comment; read the comments before committing.
-- **After committing**: `patchlens note-commit` — it carries the pre-commit
-  whys into `lens/commits/<sha>.yaml` (without them it starts from the commit
-  message). Fill what is left.
-- **Before pushing**: `patchlens commits` until every commit is ✓, then
-  `patchlens approved push` must exit 0. If it does not, ask him to approve in
-  "Before push" and **do not push**. A commit after his approval makes it
-  stale — ask again.
-- **The PR**: `patchlens pr-draft`, edit `lens/pr.md` (first line = title),
-  ask him to approve it in the lens; when `patchlens approved pr` exits 0:
-  `gh pr create --draft --title "<first line>" --body-file <the rest>`. Always
-  a draft; never mark it ready or merge — that is his.
-- **Once per repository**: `patchlens hooks install` — reminders at commit
-  and push; they never block.
-- The lens is found from the branch name (`SHOP-1234-…`), else
-  `git config patchlens.lens <task folder>`, else `--lens <task folder>`. On a
-  default branch, `git: [{ since: <sha> }]` in the lens says where the task's
-  commits start.
+1. **Before every step**: `patchlens inputs` — his comments. Act on them, then
+   answer *in the language he wrote in*: `patchlens inputs done <id> --reply
+   "…"` (done = acted on, even in another shape — say how and why), or `seen`
+   (read, not acting yet — say why).
+2. **Stage, then `patchlens precommit`**; write in `lens/precommit.yaml` the
+   commit's `why` and each change's (`tile: <id>` where a change carries out an
+   analysis tile). A rerun keeps your whys. **Stop: he reviews and approves the
+   commit.** Read new comments; restage and rerun `precommit` if you change
+   anything — that makes his approval stale, on purpose.
+3. **`patchlens approved commit` = 0 → commit**, then `patchlens note-commit`
+   (it carries the pre-commit whys into the note and removes precommit.yaml).
+4. **Update the analysis lens** where its captions describe code that is now
+   different; `patchlens check`.
+5. **Before pushing**: `patchlens commits` — every commit ✓; `patchlens
+   pr-draft`, edit `lens/pr.md` for a reviewer (see references). **Stop: he
+   approves the push and the PR.**
+6. **`patchlens approved push` = 0 → push.** **`patchlens approved pr` = 0 →**
+   the draft PR, exactly as in `references/timeline.md`.
+
+Once per repository: `patchlens hooks install` — reminders, never blocking.
+The lens is found from the branch name (`SHOP-1234-…`), else `git config
+patchlens.lens <task folder>`, else `--lens <task folder>`.
 
 ## Lens and CONTEXT.md
 

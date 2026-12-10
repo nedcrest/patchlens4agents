@@ -1,0 +1,51 @@
+# The timeline in detail
+
+Everything here was found by running the timeline end to end in a sandbox
+(2026-12-10). SKILL.md has the steps; this has the edges.
+
+## Comments (`patchlens inputs`)
+
+- Answer in the language he wrote in.
+- A comment that rests on a wrong assumption: say so politely, do the sensible
+  version, offer his literal version if he still wants it. Mark it `done`.
+- `seen` is for "read, not acting yet" — and the reply says why.
+
+## Pre-commit
+
+- Rows outside any symbol (imports, usage text) still get a short why
+  ("imports for the price check") — not a sentence about nothing.
+- A reason several changes share goes in the commit's `why`; each change says
+  its own part. The tab shows a repeated why once, under the file.
+- One commit per subtask: stage only that subtask, `precommit`, get the
+  approval, commit; then the next. Never sweep two subtasks into one.
+- The pre-commit hook may say "not in the lens: …": add tiles for names that
+  matter to the task (a new public function, a new exception); ignore
+  constants and helpers.
+- `note-commit` uses `precommit.yaml` up and deletes it — that is expected.
+
+## Commits
+
+- `patchlens commits` lists the task's commits from where the branch left the
+  default branch; pushed ones say "(pushed)". "No commits on the task yet" on
+  a fresh branch is right.
+
+## The PR text (`lens/pr.md`)
+
+- First line: the title, as `# <TASK-ID>: <what it does>`.
+- Written for a reviewer who has not seen the lens: no "he asked", no "the
+  lens", no tile ids. Why → what changes → tests → what the reviewer should
+  look at (behaviour changes, risks).
+- If his work rules give a PR format, use it.
+- The approval holds for the text he read: edit it after his approval and the
+  approval goes stale — ask again.
+
+## Opening the PR, after `patchlens approved pr` exits 0
+
+```bash
+title="$(head -1 lens/pr.md | sed 's/^# *//')"
+tail -n +2 lens/pr.md > "$TMPDIR/pr-body.md"
+gh pr create --draft --title "$title" --body-file "$TMPDIR/pr-body.md"
+```
+
+Never `gh pr ready`, never merge. No remote or no GitHub: print the command
+instead of running it, and say so.
