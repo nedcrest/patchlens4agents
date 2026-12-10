@@ -11,13 +11,14 @@
 
 export interface Block { start: number; end: number }
 
-export type Lang = "python" | "kotlin" | "rust" | "sql" | "yaml" | "toml" | "template" | "brace" | "other";
+export type Lang = "python" | "kotlin" | "rust" | "sql" | "yaml" | "toml" | "template" | "markdown" | "brace" | "other";
 
 export function langOf(path: string): Lang {
   const ext = path.toLowerCase().split(".").pop() ?? "";
   if (ext === "py" || ext === "pyi") return "python";
   if (ext === "kt" || ext === "kts") return "kotlin";
   if (ext === "rs") return "rust";
+  if (ext === "md" || ext === "markdown") return "markdown";
   if (ext === "sql") return "sql";
   if (ext === "yml" || ext === "yaml") return "yaml";
   if (ext === "toml" || ext === "ini" || ext === "cfg") return "toml";
@@ -45,6 +46,7 @@ export function findSymbol(text: string, lang: Lang, symbol: string): Block | un
   if (!parts.length) return undefined;
   switch (lang) {
     case "python": return nested(lines, parts, findPython);
+    case "markdown": return findMarkdown(lines, symbol);
     case "rust": return findRust(lines, parts);
     case "kotlin":
     case "brace": return nested(lines, parts, findBrace);
@@ -594,6 +596,7 @@ export function outline(text: string, lang: Lang): OutlineNode[] {
   const lines = linesOf(text);
   switch (lang) {
     case "python": return outlinePython(lines);
+    case "markdown": return outlineMarkdown(lines);
     case "rust": return outlineRust(lines);
     case "kotlin":
     case "brace": return outlineBrace(lines);
@@ -840,4 +843,51 @@ function distance(a: string, b: string): number {
     }
   }
   return row[b.length];
+}
+
+// ─────────────────────────────── Markdown ───────────────────────────────
+
+interface Heading { line: number; level: number; text: string }
+
+/** Headings outside fenced code blocks. */
+function headings(lines: string[]): Heading[] {
+  const out: Heading[] = [];
+  let fence = "";
+  lines.forEach((l, i) => {
+    const f = /^\s*(```|~~~)/.exec(l);
+    if (f) { fence = fence ? (fence === f[1] ? "" : fence) : f[1]; return; }
+    if (fence) return;
+    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l);
+    if (h) out.push({ line: i, level: h[1].length, text: h[2] });
+  });
+  return out;
+}
+
+/** A section's last line: before the next heading of the same or a higher level. */
+function sectionEnd(lines: string[], hs: Heading[], k: number): number {
+  const next = hs.slice(k + 1).find((h) => h.level <= hs[k].level);
+  let end = next ? next.line - 1 : lines.length - 1;
+  while (end > hs[k].line && blank(lines[end])) end--;
+  return end;
+}
+
+/**
+ * A section by its heading: the whole heading text, or its start — "3." or
+ * "3. Architecture" both find "## 3. Architecture and contracts". Case and
+ * markup (`**`, backticks) are ignored. Dots are part of a heading, not a path.
+ */
+function findMarkdown(lines: string[], symbol: string): Block | undefined {
+  const norm = (s: string) => s.replace(/[*_`]/g, "").trim().toLowerCase();
+  const want = norm(symbol);
+  const hs = headings(lines);
+  const k = hs.findIndex((h) => norm(h.text) === want) >= 0
+    ? hs.findIndex((h) => norm(h.text) === want)
+    : hs.findIndex((h) => norm(h.text).startsWith(want));
+  return k < 0 ? undefined : { start: hs[k].line, end: sectionEnd(lines, hs, k) };
+}
+
+function outlineMarkdown(lines: string[]): OutlineNode[] {
+  const hs = headings(lines);
+  const flat: OutlineNode[] = hs.map((h, k) => ({ name: h.text.replace(/[*_`]/g, ""), kind: "block", start: h.line, end: sectionEnd(lines, hs, k), children: [] }));
+  return nestByRange(flat);
 }

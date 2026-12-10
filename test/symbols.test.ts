@@ -437,3 +437,13 @@ test("brace mask: JS/TS regex literals with braces are not code; division is not
   assert.equal(at(findSymbol(ts, "brace", "a")), "1-5");
   assert.equal(at(findSymbol(ts, "brace", "b")), "6-6");
 });
+
+test("markdown: a section by its heading or its start, code fences ignored", () => {
+  const md = "# Plan\n\n## 1. Goal\nx\n\n## 3. Architecture and contracts\n### 3.1 Seeds\ny\n```\n## not a heading\n```\n### 3.2 Tracks\nz\n\n## 4. Steps\nw\n";
+  assert.equal(langOf("docs/SUBJECTS.md"), "markdown");
+  assert.equal(at(findSymbol(md, "markdown", "3.")), "6-13");
+  assert.equal(at(findSymbol(md, "markdown", "3. Architecture and contracts")), "6-13");
+  assert.equal(at(findSymbol(md, "markdown", "3.1 seeds")), "7-11");
+  assert.equal(at(findSymbol(md, "markdown", "not a heading")), "none");
+  assert.deepEqual(shape(outline(md, "markdown")).slice(0, 4), ["block Plan 1-16", "  block 1. Goal 3-4", "  block 3. Architecture and contracts 6-13", "    block 3.1 Seeds 7-11"]);
+});
