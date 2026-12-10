@@ -125,6 +125,7 @@ async function checkOne(file: string): Promise<number> {
   let ok = 0;
   for (const t of lens.byId.values()) {
     const r = await resolveTile(t, base);
+    if (r.warning) warnings.push(r.warning);
     if (r.problem) problems.push(r.problem);
     else if (r.line) { ok++; lines.push(r.line); }
     warnings.push(...style(t));
@@ -140,7 +141,7 @@ async function checkOne(file: string): Promise<number> {
   return problems.length;
 }
 
-async function resolveTile(t: Tile, base: string): Promise<{ line?: string; problem?: string }> {
+async function resolveTile(t: Tile, base: string): Promise<{ line?: string; problem?: string; warning?: string }> {
   if (!t.path && !t.dbt) return {};
   const where = `${t.path ?? "dbt:" + t.dbt}${t.symbol ? " › " + t.symbol : ""}`;
   const abs = t.path ? path.join(base, t.path) : await dbtFile(base, t.dbt!);
@@ -151,6 +152,7 @@ async function resolveTile(t: Tile, base: string): Promise<{ line?: string; prob
   const lang = langOf(abs);
   let block: Block | undefined;
   let how = "";
+  let warning: string | undefined;
   if (t.symbol) {
     block = findSymbol(text, lang, t.symbol);
     how = "symbol";
@@ -163,13 +165,18 @@ async function resolveTile(t: Tile, base: string): Promise<{ line?: string; prob
     if (t.range.end > fileLines.length) return { problem: `${where}: range ${t.range.start}-${t.range.end} is past the end (${fileLines.length} lines)` };
     block = { start: t.range.start - 1, end: t.range.end - 1 };
     how = "range";
+    // Ask for a symbol only where the file has some to point at.
+    const names = outlineNames(outline(text, lang));
+    if (names.length) {
+      warning = `${t.title}: located by range — a symbol survives edits; this file has ${names.slice(0, 6).join(", ")}${names.length > 6 ? ", …" : ""}`;
+    }
   } else {
     return { line: `${"whole".padEnd(9)} ${where}  ${dim(`(${fileLines.length} lines)`)}` };
   }
   const first = fileLines[block.start].trim().slice(0, 48);
   const last = fileLines[block.end].trim().slice(0, 32);
   const span = `${block.start + 1}-${block.end + 1}`.padEnd(9);
-  return { line: `${span} ${where}${how === "range" ? dim(" (range)") : ""}  ${dim("| " + first + (block.end > block.start ? "  …  " + last : ""))}` };
+  return { warning, line: `${span} ${where}${how === "range" ? dim(" (range)") : ""}  ${dim("| " + first + (block.end > block.start ? "  …  " + last : ""))}` };
 }
 
 /** The lens rules from the skill that a machine can check. Warnings, not errors. */
@@ -179,7 +186,6 @@ function style(t: Tile): string[] {
   if (words > 35) out.push(`${t.title}: caption is ${words} words (aim ≤ 35)`);
   if (!t.summary.trim()) out.push(`${t.title}: empty caption`);
   if (t.status === "proposed" && t.change && !t.change.why) out.push(`${t.title}: proposed change without 'why'`);
-  if ((t.path || t.dbt) && !t.symbol && t.range) out.push(`${t.title}: located by range — a symbol survives edits, a range does not`);
   return out;
 }
 

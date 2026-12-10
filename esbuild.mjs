@@ -10,7 +10,7 @@ const tests = process.argv.includes("--tests");
 const targets = tests
   ? [{
       entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts")).map((f) => `test/${f}`),
-      outdir: "dist-test", platform: "node", format: "cjs", bundle: true, external: ["vscode"],
+      outdir: "dist-test", platform: "node", format: "cjs", bundle: true, external: ["vscode", "esbuild"],
     }]
   : [
       { entryPoints: ["src/extension.ts"], outfile: "dist/extension.js", platform: "node", format: "cjs", bundle: true, external: ["vscode"] },

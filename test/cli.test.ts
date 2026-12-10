@@ -1,0 +1,67 @@
+// End to end: build the CLI, run it on a lens in a temp folder, read its output.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { buildSync } from "esbuild";
+
+const root = path.resolve(__dirname, "..");
+const cli = path.join(mkdtempSync(path.join(tmpdir(), "patchlens-cli-")), "patchlens.js");
+buildSync({ entryPoints: [path.join(root, "src/cli.ts")], outfile: cli, bundle: true, platform: "node", format: "cjs", logLevel: "error" });
+
+function layout(lensYaml: string): string {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-base-"));
+  mkdirSync(path.join(base, "repo"), { recursive: true });
+  writeFileSync(path.join(base, "repo/x.py"), "class Loader:\n    def login(self):\n        pass\n");
+  writeFileSync(path.join(base, "repo/page.html"), "<p>\n{% block content %}\nx\n{% endblock %}\n");
+  writeFileSync(path.join(base, "repo/plain.html"), "<p>a</p>\n<p>b</p>\n");
+  const lens = path.join(base, ".analysis/T-1-x/lens");
+  mkdirSync(lens, { recursive: true });
+  writeFileSync(path.join(lens, "analysis.yaml"), lensYaml);
+  return lens;
+}
+
+const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+
+const head = "version: 1\ntitle: t\ngroups:\n  - title: g\n    tiles:\n";
+
+test("check: a clean lens counts every resolved tile, warns about ranges only where a symbol exists", () => {
+  const lens = layout(head + [
+    "      - { title: a, summary: s, path: repo/x.py, symbol: Loader.login }",
+    "      - { title: b, summary: s, path: repo/page.html, range: '2-3' }",
+    "      - { title: c, summary: s, path: repo/plain.html, range: '1-2' }",
+    "      - { title: d, summary: s, path: repo/x.py }",
+  ].join("\n") + "\n");
+  const r = run("check", lens);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /4 resolved, 0 problems, 1 warning\b/);
+  assert.match(r.stdout, /b: located by range .* has content/);
+});
+
+test("check: problems are named, with a suggestion, and fail the run", () => {
+  const lens = layout(head + [
+    "      - { title: a, summary: s, path: repo/x.py, symbol: Loader.logn }",
+    "      - { title: b, summary: s, path: repo/gone.py, links: [nowhere] }",
+    "      - { title: c, summary: s, colour: red }",
+  ].join("\n") + "\n");
+  const r = run("check", lens);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /did you mean Loader\.login\?/);
+  assert.match(r.stdout, /file not found/);
+  assert.match(r.stdout, /link to 'nowhere'/);
+  assert.match(r.stdout, /additional properties 'colour'/);
+});
+
+test("where and init: a new task folder, then the existing one", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-where-"));
+  mkdirSync(path.join(base, ".analysis"));
+  const root = path.join(base, ".analysis");
+  assert.match(run("where", "SHOP-9", "demo", "--root", root).stdout, /SHOP-9-demo\/lens {2}\(new\)/);
+  const init = run("init", "SHOP-9", "demo", "--root", root);
+  assert.equal(init.status, 0, init.stderr);
+  assert.equal(run("where", "SHOP-9", "--root", root).stdout.trim(), path.join(root, "SHOP-9-demo/lens"));
+  assert.equal(run("check", path.join(root, "SHOP-9-demo")).status, 0);
+  assert.equal(run("init", "SHOP-9", "demo", "--root", root).status, 1);   // never overwrites
+});
