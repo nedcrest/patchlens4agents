@@ -45,6 +45,12 @@ test("python: class, dotted method with decorators and a multi-line signature", 
   assert.equal(at(findSymbol(PY, "python", "main")), "29-30");
 });
 
+test("python: a triple-quoted constant whose text starts at column 0", () => {
+  const src = 'SCHEMA = """\nCREATE TABLE a (\n  id INT\n);\n"""\n\n\ndef init():\n    pass\n';
+  assert.equal(at(findSymbol(src, "python", "SCHEMA")), "1-5");
+  assert.equal(at(findSymbol(src, "python", "init")), "8-9");
+});
+
 test("python: module and class attributes; a nested name is not found at top level", () => {
   assert.equal(at(findSymbol(PY, "python", "TIMEOUT")), "3-3");
   assert.equal(at(findSymbol(PY, "python", "Loader.retries")), "8-8");

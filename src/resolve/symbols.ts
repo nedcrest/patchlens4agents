@@ -107,15 +107,30 @@ const findPython: Finder = (lines, name, within, parentIndent): Hit | undefined 
 function pythonEnd(lines: string[], decl: number, indent: number, limit: number): number {
   let end = decl;
   let depth = bracketDelta(lines[decl]);
+  // Inside a triple-quoted string, indentation means nothing: SQL in a
+  // `SCHEMA = """` constant starts at column 0 and still belongs to it.
+  let triple = tripleAfter(lines[decl], "");
   for (let i = decl + 1; i <= limit; i++) {
     const line = lines[i];
-    if (depth > 0) { end = i; depth += bracketDelta(line); continue; }
+    if (triple) { end = i; triple = tripleAfter(line, triple); continue; }
+    if (depth > 0) { end = i; depth += bracketDelta(line); triple = tripleAfter(line, ""); continue; }
     if (blank(line) || /^\s*#/.test(line)) continue;
     if (indentOf(line) <= indent) break;
     end = i;
     depth += bracketDelta(line);
+    triple = tripleAfter(line, "");
   }
   return end;
+}
+
+/** Which triple quote is still open after `line`, given the one open before it. */
+function tripleAfter(line: string, open: string): string {
+  let state = open;
+  for (const m of line.matchAll(/"""|'''/g)) {
+    if (!state) state = m[0];
+    else if (state === m[0]) state = "";
+  }
+  return state;
 }
 
 /** Open minus closed brackets on a line, ignoring strings and comments (roughly). */
