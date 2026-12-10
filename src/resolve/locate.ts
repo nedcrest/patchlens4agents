@@ -4,6 +4,7 @@
 import * as vscode from "vscode";
 import type { Tile } from "../lens";
 import { resolveInText, tileFile, type Via } from "./resolve";
+import { isTree, serverSymbols } from "./server";
 import type { Block } from "./symbols";
 
 export { forgetDbtIndex } from "./dbt";
@@ -19,8 +20,6 @@ export interface Located {
   shown: string;
   problem?: string;
 }
-
-const LSP_WAIT_MS = 2500;
 
 export async function locate(tile: Tile, base: string): Promise<Located | { problem: string }> {
   const at = await tileFile(base, tile);
@@ -40,16 +39,10 @@ export async function locate(tile: Tile, base: string): Promise<Located | { prob
 // ─────────────────────────── language server ───────────────────────────
 
 async function fromLanguageServer(uri: vscode.Uri, symbol: string): Promise<Block | undefined> {
-  const ask = vscode.commands.executeCommand<(vscode.DocumentSymbol | vscode.SymbolInformation)[]>(
-    "vscode.executeDocumentSymbolProvider", uri);
-  const timeout = new Promise<undefined>((r) => setTimeout(() => r(undefined), LSP_WAIT_MS));
-  let syms: (vscode.DocumentSymbol | vscode.SymbolInformation)[] | undefined;
-  try { syms = await Promise.race([ask, timeout]); } catch { return undefined; }
-  if (!syms?.length) return undefined;
+  const syms = await serverSymbols(uri);
+  if (!syms) return undefined;
   const parts = symbol.split(".").map(clean).filter(Boolean);
-  const range = "children" in syms[0]
-    ? matchTree(syms as vscode.DocumentSymbol[], parts)
-    : matchFlat(syms as vscode.SymbolInformation[], parts);
+  const range = isTree(syms) ? matchTree(syms, parts) : matchFlat(syms, parts);
   return range ? { start: range.start.line, end: range.end.line } : undefined;
 }
 

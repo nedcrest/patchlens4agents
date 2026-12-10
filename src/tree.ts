@@ -6,6 +6,7 @@
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
 import { inside } from "./resolve/paths";
+import { isTree, serverSymbols } from "./resolve/server";
 import { langOf, outline, type OutlineNode } from "./resolve/symbols";
 
 export interface Entry { name: string; dir: boolean }
@@ -34,21 +35,14 @@ export async function listDir(base: string, rel: string): Promise<Entry[]> {
   return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
 }
 
-const LSP_WAIT_MS = 2500;
-
 /** The language server's outline when it has one, our own parsing otherwise. */
 export async function fileOutline(base: string, rel: string): Promise<{ nodes: OutlineNode[]; via: string }> {
   const abs = inside(base, rel);
   if (!abs) return { nodes: [], via: "none" };
-  const uri = vscode.Uri.file(abs);
-  try {
-    const ask = vscode.commands.executeCommand<(vscode.DocumentSymbol | vscode.SymbolInformation)[]>(
-      "vscode.executeDocumentSymbolProvider", uri);
-    const syms = await Promise.race([ask, new Promise<undefined>((r) => setTimeout(() => r(undefined), LSP_WAIT_MS))]);
-    if (syms?.length && "children" in syms[0]) {
-      return { nodes: (syms as vscode.DocumentSymbol[]).map((s) => fromLsp(s, undefined)).filter(keep), via: "language server" };
-    }
-  } catch { /* no server for this file: parse it ourselves */ }
+  const syms = await serverSymbols(vscode.Uri.file(abs));
+  if (syms && isTree(syms)) {
+    return { nodes: syms.map((s) => fromLsp(s, undefined)).filter(keep), via: "language server" };
+  }
   let text: string;
   try { text = await fs.readFile(abs, "utf8"); } catch { return { nodes: [], via: "none" }; }
   return { nodes: outline(text, langOf(rel)), via: "parsing" };
