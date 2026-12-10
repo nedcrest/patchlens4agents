@@ -113,7 +113,7 @@ export class LensPanel {
       return;
     }
     try {
-      this.lens = parseLens(text);
+      this.lens = parseLens(text, this.uri.fsPath);
     } catch (e) {
       this.post({ type: "error", message: `${path.basename(this.uri.fsPath)} is not a lens: ${(e as Error).message}` });
       return;

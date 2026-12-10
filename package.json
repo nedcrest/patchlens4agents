@@ -144,7 +144,13 @@
           "description": "More folders to look for lenses in: a .analysis folder, or the folder that holds one. Each workspace folder and its parent are always looked at."
         }
       }
-    }
+    },
+    "yamlValidation": [
+      {
+        "fileMatch": "**/.analysis/*/lens/*.{yaml,yml}",
+        "url": "./schema/lens.schema.json"
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",
@@ -167,5 +173,8 @@
     "shiki": "^4.6.1",
     "typescript": "^5.9.3",
     "yaml": "^2.9.1"
+  },
+  "bin": {
+    "patchlens": "dist/patchlens.js"
   }
 }

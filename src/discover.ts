@@ -1,6 +1,6 @@
 // Where lenses are, on disk.
 //
-// A lens lives in <base>/.analysis/<TASK-ID>-<slug>/lens/*.json, where <base>
+// A lens lives in <base>/.analysis/<TASK-ID>-<slug>/lens/*.{yaml,json}; <base>
 // is the folder that holds the repositories (~/src) or a single repository.
 // The open workspace is usually one repository, so both the workspace folder
 // and its parent are looked at, plus any folders the user adds in settings.
@@ -8,7 +8,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { parseLens } from "./lens";
+import { isLensFile, parseLens } from "./lens";
 
 export interface LensFile {
   uri: vscode.Uri;
@@ -52,7 +52,7 @@ export async function findLenses(): Promise<LensFile[]> {
   for (const root of await analysisRoots()) {
     for (const taskDir of (await readdir(root)).sort()) {
       const lensDir = path.join(root, taskDir, "lens");
-      for (const f of (await readdir(lensDir)).filter((n) => n.endsWith(".json")).sort()) {
+      for (const f of (await readdir(lensDir)).filter(isLensFile).sort()) {
         out.push(await describe(path.join(lensDir, f), root, taskDir));
       }
     }
@@ -63,10 +63,10 @@ export async function findLenses(): Promise<LensFile[]> {
 async function describe(file: string, root: string, taskDir: string): Promise<LensFile> {
   const base: LensFile = {
     uri: vscode.Uri.file(file), base: path.dirname(root), root, taskDir,
-    kind: path.basename(file, ".json"), title: taskDir,
+    kind: path.basename(file).replace(/\.(json|ya?ml)$/i, ""), title: taskDir,
   };
   try {
-    const lens = parseLens(await fs.readFile(file, "utf8"));
+    const lens = parseLens(await fs.readFile(file, "utf8"), file);
     return { ...base, title: lens.title, task: lens.task };
   } catch (e) {
     return { ...base, broken: String((e as Error).message ?? e) };

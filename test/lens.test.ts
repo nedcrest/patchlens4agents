@@ -37,3 +37,24 @@ test("problems are collected, not thrown", () => {
 test("not a lens at all throws", () => {
   assert.throws(() => parseLens("{}"));
 });
+
+test("a YAML lens: code in block scalars needs no escaping", () => {
+  const yaml = [
+    "version: 1",
+    "title: t",
+    "groups:",
+    "  - title: g",
+    "    tiles:",
+    "      - title: p",
+    "        summary: s",
+    "        status: proposed",
+    "        change:",
+    "          new: |",
+    '            def f(x: str = "a\\\\b"):',
+    "                return x",
+  ].join("\n");
+  const lens = parseLens(yaml, "x/lens/analysis.yaml");
+  const tile = [...lens.byId.values()][0];
+  assert.equal(tile.change?.new, 'def f(x: str = "a\\\\b"):\n    return x\n');
+  assert.deepEqual(lens.problems, []);
+});

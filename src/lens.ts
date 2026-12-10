@@ -5,6 +5,8 @@
 //
 // No `vscode` import: this file is unit-tested under plain Node.
 
+import { parse as parseYaml } from "yaml";
+
 export type Status = "context" | "proposed" | "changed";
 
 export interface RawRange { start: number; end: number }
@@ -98,9 +100,17 @@ export function parseRange(r: RawRange | string | undefined): LineSpan | undefin
   return undefined;
 }
 
+/** JSON or YAML, by the file name: YAML is what agents author (code blocks
+ *  need no escaping); JSON keeps working. */
+export function readLensText(text: string, file = "lens.json"): unknown {
+  return /\.ya?ml$/i.test(file) ? parseYaml(text) : JSON.parse(text);
+}
+
+export const isLensFile = (name: string) => /\.(json|ya?ml)$/i.test(name);
+
 /** Parse and normalise. Throws only when the text is not a lens at all. */
-export function parseLens(text: string): Lens {
-  const raw = JSON.parse(text) as RawLens;
+export function parseLens(text: string, file = "lens.json"): Lens {
+  const raw = readLensText(text, file) as RawLens;
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.groups)) {
     throw new Error("not a lens: no 'groups' array");
   }

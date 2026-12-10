@@ -48,7 +48,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     watchers.forEach((w) => w.dispose());
     watchers = [];
     for (const root of await analysisRoots()) {
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), "*/lens/*.json"));
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), "*/lens/*.{json,yaml,yml}"));
       let timer: NodeJS.Timeout | undefined;
       // An agent writing a file can fire several events; settle first.
       const later = () => { clearTimeout(timer); timer = setTimeout(() => void rescan(), 300); };
