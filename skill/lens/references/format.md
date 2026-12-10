@@ -70,5 +70,5 @@ Written by `patchlens note-commit`; you fill in the whys. A rerun keeps them.
 |---|---|---|
 | `precommit.yaml` | `patchlens precommit`, then you | What is staged, per symbol, with your whys — same shape as a commit note; `note-commit` carries it into the note and removes it. |
 | `inputs.jsonl` | the tab (his comments), `patchlens inputs` (your answers) | Append-only: `{id, phase, target, where, text, status: open/seen/done, reply}`; a later line with the same id updates it. |
-| `approvals.jsonl` | the tab only (his "Approve") | `{kind: push/pr, at, heads: {repo: sha}, commits, text}`; `patchlens approved` judges it against the HEADs now. Never write it yourself. |
+| `approvals.jsonl` | the tab only (his "Approve") | `{kind: commit/push/pr, at, heads: {repo: sha}, commits, index?, indexKind?, text?}` — what the drawing he approved from showed: the HEADs; for `commit` the staging (`index`, a hash of `git ls-files -s`); for `pr` the pr.md text. `patchlens approved` judges it against now: any difference is "stale"; no repository found is never ok. Never write it yourself. |
 | `pr.md` | `patchlens pr-draft`, then you | The PR text he approves; first line is the title. |

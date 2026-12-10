@@ -21,13 +21,20 @@ Everything here was found by running the timeline end to end in a sandbox
 - The pre-commit hook may say "not in the lens: …": add tiles for names that
   matter to the task (a new public function, a new exception); ignore
   constants and helpers.
-- `note-commit` uses `precommit.yaml` up and deletes it — that is expected.
+- `note-commit` (HEAD, right after the commit) uses `precommit.yaml` up and
+  deletes it — that is expected. Given an older rev, or run in another
+  repository, it leaves the pre-commit whys where they are and says so.
+- If you stage more after `precommit`, the Pre-commit view names what is staged
+  but not described and offers no Approve: run `precommit` again.
 
 ## Commits
 
 - `patchlens commits` lists the task's commits from where the branch left the
-  default branch; pushed ones say "(pushed)". "No commits on the task yet" on
-  a fresh branch is right.
+  default branch (origin/HEAD, main, master or develop); pushed ones say
+  "(pushed)". "No commits on the task yet" on a fresh branch is right. A
+  branch made off another feature branch also lists that branch's commits;
+  set `git: [{ since: <sha> }]` in the lens to start after them. "No default
+  branch found" → the same `since`.
 
 ## The PR text (`lens/pr.md`)
 

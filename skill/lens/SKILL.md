@@ -28,6 +28,15 @@ description: Draw a lens of a task — the map of the code it touches (files, cl
   `wait` wakes you" — nothing in between.
 - **Never chain `wait` and an action** (`patchlens wait … && git commit`): its
   exit 0 is an alarm clock, not the check.
+- **Commit only what he approved: a plain `git commit -m "…"`** of what is
+  staged. Never `git commit -a`, `git commit <paths>` or `--amend` after an
+  approval — the check compares the staging and the HEAD, and those commit
+  something else (unstaged work, other files, a rewritten earlier commit) while
+  the approval still reads ✓. Restaged anything? `patchlens precommit` again,
+  and he approves again.
+- **Why these rules are the gate.** Approvals are plain files: nothing but
+  these rules stops an agent from writing one. PatchLens shows and checks; it
+  does not police. Keeping them is the whole of the contract.
 
 A lens is `.analysis/<TASK-ID>-<slug>/lens/analysis.yaml`, beside the
 repositories. The PatchLens extension draws it in a VS Code tab: the extract on
@@ -189,8 +198,10 @@ patchlens inputs
 ```
 
 Once per repository: `patchlens hooks install` — reminders, never blocking.
-The lens is found from the branch name (`SHOP-1234-…`), else `git config
-patchlens.lens <task folder>`, else `--lens <task folder>`.
+The lens is found from `--lens <task folder>`, else the branch name
+(`SHOP-1234-…`), else `git config patchlens.lens <task folder>` (for work on the
+default branch). Multi-repo: each repository needs its own task branch (or
+config) and its own `hooks install`.
 
 ## Lens and CONTEXT.md
 
