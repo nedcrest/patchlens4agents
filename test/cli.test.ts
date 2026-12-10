@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { buildSync } from "esbuild";
@@ -124,4 +124,25 @@ test("hooks: installed, they remind at commit and push, and never block", () => 
   const push = g("push", "-q", "-u", "origin", "SHOP-5-demo");
   assert.equal(push.status, 0, push.stderr);                       // never blocks
   assert.match(push.stderr, /whys owed before this push: .*\(no note\)/);
+});
+
+test("note-commit: the commit's why starts from its message; a written why is kept", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-msg-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  mkdirSync(path.join(base, ".analysis/T-1-x/lens"), { recursive: true });
+  writeFileSync(path.join(base, ".analysis/T-1-x/lens/analysis.yaml"), head + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n");
+  g("add", "x.py"); g("commit", "-qm", "Change f\n\nf returns two now, because\nthe caller counts pairs.\n\nCo-Authored-By: X <x@example.com>");
+  const env = { ...process.env, PWD: base };
+  const r = spawnSync(process.execPath, [cli, "note-commit", "--lens", ".analysis/T-1-x"], { cwd: base, env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const file = r.stdout.split("\n")[0];
+  const text = readFileSync(file, "utf8");
+  assert.match(text, /^why: f returns two now, because the caller counts pairs\.$/m);
+  writeFileSync(file, text.replace(/^why: .*$/m, "why: My own words."));
+  spawnSync(process.execPath, [cli, "note-commit", "--lens", ".analysis/T-1-x"], { cwd: base, env, encoding: "utf8" });
+  assert.match(readFileSync(file, "utf8"), /^why: My own words\.$/m);
 });

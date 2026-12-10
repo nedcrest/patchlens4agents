@@ -22,7 +22,7 @@ import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
 import { buildNote, missingWhys, noteText, parseNote, readNotes } from "./commits";
-import { commitChanges, currentBranch, reposOf, stagedChanges, taskCommits, taskOfBranch } from "./git";
+import { commitChanges, commitMessage, currentBranch, reposOf, stagedChanges, taskCommits, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -282,6 +282,10 @@ async function noteCommit(args: Args): Promise<number> {
   const file = path.join(dir, "commits", `${short}.yaml`);
   const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
   const note = buildNote(sha, repoName, subject, await commitChanges(top, sha), old);
+  // The commit's own why starts from what its author told git: the first
+  // paragraph of the message (or the subject). The changes' whys stay the
+  // agent's — git cannot split a message per function.
+  if (!note.why.trim()) note.why = (await commitMessage(top, sha)).body[0] ?? subject;
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, noteText(note), "utf8");
   console.log(file);

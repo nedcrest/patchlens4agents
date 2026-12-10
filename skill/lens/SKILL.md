@@ -114,7 +114,8 @@ PatchLens is a visualiser: git knows *what* changed; only you know *why*.
 
 - **After each commit on the task**, in the repository: `patchlens
   note-commit` (HEAD, or a rev). Git fills `lens/commits/<sha>.yaml` with the
-  changes per function / class. Write `why` for the commit and for each change
+  changes per function / class, and the commit's `why` starts as the first
+  paragraph of its message — correct it if needed. Write `why` for each change
   — one sentence, what it is *for* — and `tile: <id>` when a change carries
   out an analysis tile (give that tile an `id`). A rerun keeps your whys.
   A change's why says what *this* change is for; when several share a reason,
