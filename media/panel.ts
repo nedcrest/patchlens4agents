@@ -633,6 +633,7 @@ function changeEl(ch: ViewChange, withCommit: boolean): HTMLElement {
     bar.appendChild(button("Open in editor ↗", "The file as it is now, at this symbol",
       () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined })));
   }
+  bar.appendChild(button("Where ⌖", "Show where this change lives in the project tree", () => select(ch.id, true), "quiet"));
   box.appendChild(bar);
   return box;
 }
@@ -703,6 +704,7 @@ function renderDrawer(): void {
       () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined })));
   }
   tools.appendChild(button("Show tile", "Scroll to this change's tile", () => goTo(ch.id), "quiet"));
+  tools.appendChild(button("Where ⌖", "Show it in the project tree", () => select(ch.id, true), "quiet"));
   tools.appendChild(button("×", "Close (Esc)", () => { openDrawer(""); renderMain(); }, "quiet"));
   head.appendChild(tools);
   if (ch.why) head.appendChild(htmlEl("span", "drawer-why", ch.why));
