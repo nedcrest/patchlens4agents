@@ -241,8 +241,17 @@ async function lensDirFor(args: Args): Promise<string | undefined> {
     return existsSync(path.join(d, "lens")) ? path.join(d, "lens") : d;
   }
   const repo = await repoHere();
-  // A repository can name its lens when the branch does not (work on the
-  // default branch): git config patchlens.lens <task folder>.
+  // The branch name first, as the skill says: a config left from earlier work
+  // on the default branch must not hand a new task branch someone else's lens.
+  const branch = repo ? await currentBranch(repo) : undefined;
+  const task = branch ? taskOfBranch(branch) : undefined;
+  const root = analysisRoot(args);
+  if (task && root) {
+    const folder = await taskFolder(root, task);
+    if (folder) return path.join(folder, "lens");
+  }
+  // Then a repository's own choice, for work on the default branch:
+  // git config patchlens.lens <task folder>.
   if (repo) {
     const set = (await promisify(execFile)("git", ["-C", repo, "config", "--get", "patchlens.lens"]).catch(() => ({ stdout: "" }))).stdout.trim();
     if (set) {
@@ -250,12 +259,7 @@ async function lensDirFor(args: Args): Promise<string | undefined> {
       return existsSync(path.join(d, "lens")) ? path.join(d, "lens") : d;
     }
   }
-  const branch = repo ? await currentBranch(repo) : undefined;
-  const task = branch ? taskOfBranch(branch) : undefined;
-  const root = analysisRoot(args);
-  if (!task || !root) return undefined;
-  const folder = await taskFolder(root, task);
-  return folder ? path.join(folder, "lens") : undefined;
+  return undefined;
 }
 
 async function loadLensIn(dir: string): Promise<{ lens: Lens; base: string } | undefined> {

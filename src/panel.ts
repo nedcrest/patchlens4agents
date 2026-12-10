@@ -17,7 +17,7 @@ import { dbtFile } from "./resolve/dbt";
 import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
 import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
-import { addApproval, judge, readApprovals } from "./approvals";
+import { addApproval, INDEX_KIND, judge, readApprovals } from "./approvals";
 import { addInput, readInputs } from "./inputs";
 import { parseNote } from "./commits";
 import { missingWhys, readNotes, type ReadNote } from "./commits";
@@ -246,7 +246,7 @@ export class LensPanel {
     const commits = this.commitList.filter((c) => !c.pushed).map((c) => c.short);
     let text: string | undefined;
     if (kind === "pr") text = await fs.readFile(path.join(this.lensDir, "pr.md"), "utf8").catch(() => undefined);
-    await addApproval(this.lensDir, { kind, at: new Date().toISOString(), heads, commits, text, index });
+    await addApproval(this.lensDir, { kind, at: new Date().toISOString(), heads, commits, text, index, indexKind: index ? INDEX_KIND : undefined });
     await this.load();
   }
 

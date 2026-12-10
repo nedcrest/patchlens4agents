@@ -24,9 +24,15 @@ export interface Approval {
   commits: string[];
   /** For "pr": the PR text he approved, as it was. */
   text?: string;
-  /** For "commit": each repository's staged tree (git write-tree) — what he saw staged. */
+  /** For "commit": each repository's staged state — what he saw staged. */
   index?: Record<string, string>;
+  /** How `index` was computed. An approval from an older PatchLens (git
+   *  write-tree) cannot be compared with today's hash — it says so instead of
+   *  claiming the staging changed. */
+  indexKind?: "ls-files-sha1";
 }
+
+export const INDEX_KIND = "ls-files-sha1" as const;
 
 const FILE = "approvals.jsonl";
 
@@ -62,6 +68,9 @@ export function judge(
 ): Verdict {
   const latest = approvals.filter((a) => a.kind === kind).pop();
   if (!latest) return { ok: false, why: `not approved: he has not pressed "Approve ${kind}" in the lens yet` };
+  // Nothing to compare is never "ok": with no repository found, every old
+  // approval would hold forever.
+  if (!Object.keys(heads).length) return { ok: false, why: "no repository found for this lens — nothing to judge the approval against", approval: latest };
   for (const [repo, head] of Object.entries(heads)) {
     const seen = latest.heads[repo];
     const name = repo || "the repository";
@@ -73,12 +82,17 @@ export function judge(
   // A commit approval is for exactly what was staged; a PR approval for
   // exactly the text he read.
   if (kind === "commit" && now.index) {
+    if (latest.indexKind !== INDEX_KIND) {
+      return { ok: false, why: "recorded by an older PatchLens, which saw the staging differently — reload the window and approve again", approval: latest };
+    }
     for (const [repo, tree] of Object.entries(now.index)) {
       if (latest.index?.[repo] !== tree) return { ok: false, why: `stale: what is staged in ${repo || "the repository"} changed after he approved`, approval: latest };
     }
   }
-  if (kind === "pr" && now.text !== undefined && latest.text !== undefined && latest.text !== now.text) {
-    return { ok: false, why: "stale: the PR text changed after he approved", approval: latest };
+  if (kind === "pr") {
+    if (latest.text === undefined) return { ok: false, why: "the approval carries no PR text — he must approve the text itself", approval: latest };
+    if (now.text === undefined) return { ok: false, why: "there is no pr.md now — nothing he approved to open", approval: latest };
+    if (latest.text !== now.text) return { ok: false, why: "stale: the PR text changed after he approved", approval: latest };
   }
   return { ok: true, why: `approved ${latest.at}`, approval: latest };
 }

@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { buildSync } from "esbuild";
+import { indexOf } from "../src/git";
 
 const root = path.resolve(__dirname, "..");
 const cli = path.join(mkdtempSync(path.join(tmpdir(), "patchlens-cli-")), "patchlens.js");
@@ -179,7 +180,7 @@ test("precommit: whys written before the commit move into its note", () => {
   assert.ok(!existsSync(preFile), "the pre-commit file is gone once committed");
 });
 
-test("approved commit: the CLI judges his approval against the staged tree", () => {
+test("approved commit: the CLI judges his approval against the staged tree", async () => {
   const base = mkdtempSync(path.join(tmpdir(), "patchlens-ac-"));
   const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
   g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
@@ -192,8 +193,8 @@ test("approved commit: the CLI judges his approval against the staged tree", () 
   g("add", "x.py");
   const run3 = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", ".analysis/T-3-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
   assert.equal(run3("approved", "commit").status, 1);                       // not approved yet
-  const tree = g("write-tree").stdout.trim(), headSha = g("rev-parse", "HEAD").stdout.trim();
-  writeFileSync(path.join(lensDir, "approvals.jsonl"), JSON.stringify({ kind: "commit", at: "t", heads: { "": headSha }, commits: [], index: { "": tree } }) + "\n");
+  const tree = (await indexOf(base, []))[""], headSha = g("rev-parse", "HEAD").stdout.trim();
+  writeFileSync(path.join(lensDir, "approvals.jsonl"), JSON.stringify({ kind: "commit", at: "t", heads: { "": headSha }, commits: [], index: { "": tree }, indexKind: "ls-files-sha1" }) + "\n");
   assert.equal(run3("approved", "commit").status, 0);                       // exactly what he saw
   writeFileSync(path.join(base, "x.py"), "def f():\n    return 3\n");
   g("add", "x.py");
@@ -232,9 +233,9 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
 
   // His approval while waiting: exit 0.
   const w2 = waitFor("--timeout", "20s");
-  const tree = g("write-tree").stdout.trim(), headSha = g("rev-parse", "HEAD").stdout.trim();
+  const tree = (await indexOf(base, []))[""], headSha = g("rev-parse", "HEAD").stdout.trim();
   setTimeout(() => writeFileSync(path.join(lensDir, "approvals.jsonl"),
-    JSON.stringify({ kind: "commit", at: "t", heads: { "": headSha }, commits: [], index: { "": tree } }) + "\n"), 1200);
+    JSON.stringify({ kind: "commit", at: "t", heads: { "": headSha }, commits: [], index: { "": tree }, indexKind: "ls-files-sha1" }) + "\n"), 1200);
   const r2 = await w2;
   assert.equal(r2.code, 0, r2.out);
   assert.match(r2.out, /^APPROVED commit — a wake-up, not a licence/m);
@@ -245,4 +246,44 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   const r3 = await waitFor("--timeout", "2s");
   assert.equal(r3.code, 3, r3.out);
   assert.match(r3.out, /^TIMEOUT/m);
+});
+
+
+test("approvals bind real repositories: a symlinked base and .analysis in a subfolder are still judged", async () => {
+  const real = mkdtempSync(path.join(tmpdir(), "patchlens-real-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", real, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(real, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const old = g("rev-parse", "HEAD").stdout.trim();
+  // .analysis in a subfolder of the repository, reached through a symlink.
+  mkdirSync(path.join(real, "docs/.analysis/T-5-x/lens"), { recursive: true });
+  writeFileSync(path.join(real, "docs/.analysis/T-5-x/lens/analysis.yaml"), head + "      - { title: n, summary: s }\n");
+  writeFileSync(path.join(real, "docs/.analysis/T-5-x/lens/approvals.jsonl"), JSON.stringify({ kind: "push", at: "t", heads: { "": old }, commits: [] }) + "\n");
+  const link = path.join(mkdtempSync(path.join(tmpdir(), "patchlens-link-")), "repo");
+  symlinkSync(real, link);
+  const cwd = path.join(link, "docs");
+  const ask = () => spawnSync(process.execPath, [cli, "approved", "push", "--lens", ".analysis/T-5-x"], { cwd, env: { ...process.env, PWD: cwd }, encoding: "utf8" });
+  assert.equal(ask().status, 0, ask().stdout);                     // the HEAD he saw
+  writeFileSync(path.join(real, "x.py"), "def f():\n    return 2\n");
+  g("commit", "-qam", "later");
+  const r = ask();
+  assert.equal(r.status, 1, r.stdout);                             // stale — not "nothing to compare"
+  assert.match(r.stdout, /moved on after he approved/);
+});
+
+test("the branch name wins over git config patchlens.lens", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-order-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "x = 1\n"); g("add", "-A"); g("commit", "-qm", "base");
+  for (const t of ["OMX-3-old", "OMX-7-new"]) {
+    mkdirSync(path.join(base, `.analysis/${t}/lens`), { recursive: true });
+    writeFileSync(path.join(base, `.analysis/${t}/lens/analysis.yaml`), head.replace("title: t", `task: ${t.slice(0, 5)}\ntitle: ${t}`) + "      - { title: n, summary: s }\n");
+  }
+  g("config", "patchlens.lens", ".analysis/OMX-3-old");
+  g("checkout", "-qb", "OMX-7-new");
+  const r = spawnSync(process.execPath, [cli, "commits"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.match(r.stdout, /no commits on the task yet/);           // OMX-7's lens, its own branch
+  assert.doesNotMatch(r.stdout, /not named after OMX-3/);
 });

@@ -23,11 +23,28 @@ test("a torn line is skipped, not fatal", async () => {
 
 test("a commit approval is for exactly what was staged; a PR approval for exactly the text", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "patchlens-appr-"));
-  await addApproval(dir, { kind: "commit", at: "t", heads: { "": "aaa" }, commits: [], index: { "": "tree1" } });
+  await addApproval(dir, { kind: "commit", at: "t", heads: { "": "aaa" }, commits: [], index: { "": "tree1" }, indexKind: "ls-files-sha1" });
   await addApproval(dir, { kind: "pr", at: "t", heads: { "": "aaa" }, commits: [], text: "# Title\nbody" });
   const all = await readApprovals(dir);
   assert.equal(judge(all, "commit", { "": "aaa" }, { index: { "": "tree1" } }).ok, true);
   assert.match(judge(all, "commit", { "": "aaa" }, { index: { "": "tree2" } }).why, /staged in the repository changed/);
   assert.equal(judge(all, "pr", { "": "aaa" }, { text: "# Title\nbody" }).ok, true);
   assert.match(judge(all, "pr", { "": "aaa" }, { text: "# Title\nbody, edited" }).why, /PR text changed/);
+});
+
+test("nothing to compare is never ok; a PR approval needs its text, and a pr.md now", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "patchlens-appr-"));
+  await addApproval(dir, { kind: "push", at: "t", heads: { "": "aaa" }, commits: [] });
+  await addApproval(dir, { kind: "pr", at: "t", heads: { "": "aaa" }, commits: [] });
+  const all = await readApprovals(dir);
+  assert.match(judge(all, "push", {}).why, /no repository found/);
+  assert.match(judge(all, "pr", { "": "aaa" }, { text: "# T" }).why, /carries no PR text/);
+  await addApproval(dir, { kind: "pr", at: "t", heads: { "": "aaa" }, commits: [], text: "# T" });
+  assert.match(judge(await readApprovals(dir), "pr", { "": "aaa" }, {}).why, /no pr.md now/);
+});
+
+test("an approval from an older PatchLens says so, rather than 'the staging changed'", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "patchlens-appr-"));
+  await addApproval(dir, { kind: "commit", at: "t", heads: { "": "aaa" }, commits: [], index: { "": "efff1cd" } });
+  assert.match(judge(await readApprovals(dir), "commit", { "": "aaa" }, { index: { "": "7f85e40" } }).why, /older PatchLens/);
 });

@@ -6,14 +6,21 @@
 // No `vscode` import: the CLI and the extension share it.
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import * as path from "node:path";
 import { promisify } from "node:util";
 import { langOf, outline, type OutlineNode } from "./resolve/symbols";
 
 const run = promisify(execFile);
 
+/** Every git call PatchLens makes only reads; GIT_OPTIONAL_LOCKS=0 keeps even
+ *  those from taking the index lock, so they never make the agent's own
+ *  `git add` / `git commit` fail with "index.lock exists". */
+const READ_ONLY = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+
 async function git(repo: string, args: string[]): Promise<string> {
-  const { stdout } = await run("git", ["-C", repo, ...args], { maxBuffer: 64 * 1024 * 1024 });
+  const { stdout } = await run("git", ["-C", repo, "-c", "core.quotePath=false", ...args], { maxBuffer: 64 * 1024 * 1024, env: READ_ONLY });
   return stdout;
 }
 
@@ -250,10 +257,13 @@ export async function headsOf(base: string, repos: string[]): Promise<Record<str
 
 /** Each task repository's staged tree (git write-tree): what an approval of a commit names. */
 export async function indexOf(base: string, repos: string[]): Promise<Record<string, string>> {
+  // A hash of `git ls-files -s` (every staged path, mode and blob), not
+  // `git write-tree`: that one takes the index lock and writes objects — on
+  // every render and every second of `wait` — and the agent's git add failed.
   const out: Record<string, string> = {};
   for (const r of await reposOf(base, repos)) {
-    const t = (await gitOk(r.dir, ["write-tree"]))?.trim();
-    if (t) out[r.name] = t;
+    const listing = await gitOk(r.dir, ["ls-files", "-s"]);
+    if (listing !== undefined) out[r.name] = createHash("sha1").update(listing).digest("hex");
   }
   return out;
 }
@@ -272,8 +282,15 @@ export async function pushTarget(repo: string): Promise<{ branch: string; upstre
 
 /** The repositories a lens covers: the base itself, or the git folders right under it. */
 export async function reposOf(base: string, named: string[] = []): Promise<{ name: string; dir: string }[]> {
-  if (await isRepo(base) && (await gitOk(base, ["rev-parse", "--show-toplevel"]))?.trim() === path.resolve(base)) {
-    return [{ name: "", dir: base }];
+  // The base is a repository, or a folder inside one (.analysis in a
+  // subfolder). Compared on real paths: through a symlinked base,
+  // --show-toplevel gives the real path, and no repository was found at all —
+  // which made every old approval valid.
+  const top = (await gitOk(base, ["rev-parse", "--show-toplevel"]))?.trim();
+  if (top) {
+    const real = (p: string) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+    const t = real(top), b = real(base);
+    if (b === t || b.startsWith(t + path.sep)) return [{ name: "", dir: base }];
   }
   const out: { name: string; dir: string }[] = [];
   for (const n of named) {
