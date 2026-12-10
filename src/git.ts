@@ -1,0 +1,201 @@
+// What git knows about a task's commits: which commits belong to it, what each
+// changed, and which named piece of code (function, class, CTE…) each change
+// sits in. PatchLens does not scan code; it maps a diff onto the outline of
+// the files the diff touches, so a commit can be drawn per symbol.
+//
+// No `vscode` import: the CLI and the extension share it.
+
+import { execFile } from "node:child_process";
+import * as path from "node:path";
+import { promisify } from "node:util";
+import { langOf, outline, type OutlineNode } from "./resolve/symbols";
+
+const run = promisify(execFile);
+
+async function git(repo: string, args: string[]): Promise<string> {
+  const { stdout } = await run("git", ["-C", repo, ...args], { maxBuffer: 64 * 1024 * 1024 });
+  return stdout;
+}
+
+async function gitOk(repo: string, args: string[]): Promise<string | undefined> {
+  try { return await git(repo, args); } catch { return undefined; }
+}
+
+export async function isRepo(dir: string): Promise<boolean> {
+  return (await gitOk(dir, ["rev-parse", "--is-inside-work-tree"]))?.trim() === "true";
+}
+
+/** A Jira-style key at the start of a branch name: `SHOP-1234-split-pull` → `SHOP-1234`. */
+export function taskOfBranch(branch: string): string | undefined {
+  return /^(?:[\w.-]+\/)?([A-Z][A-Z0-9]+-\d+)/.exec(branch)?.[1];
+}
+
+export async function currentBranch(repo: string): Promise<string | undefined> {
+  return (await gitOk(repo, ["branch", "--show-current"]))?.trim() || undefined;
+}
+
+export interface CommitInfo { sha: string; short: string; date: string; subject: string; pushed: boolean }
+
+/**
+ * The task's commits in one repository, oldest first. From `since` (exclusive)
+ * when given; otherwise the commits on this branch that its upstream does not
+ * have; with no upstream, those not on the default branch. `pushed` says
+ * whether the upstream already has it.
+ */
+export async function taskCommits(repo: string, since?: string): Promise<CommitInfo[]> {
+  const upstream = (await gitOk(repo, ["rev-parse", "--abbrev-ref", "@{u}"]))?.trim();
+  let from = since;
+  if (!from) {
+    if (upstream) from = (await gitOk(repo, ["merge-base", "HEAD", upstream]))?.trim();
+    else {
+      const main = ["origin/HEAD", "main", "master"];
+      for (const m of main) {
+        const base = (await gitOk(repo, ["merge-base", "HEAD", m]))?.trim();
+        const head = (await gitOk(repo, ["rev-parse", "HEAD"]))?.trim();
+        if (base && base !== head) { from = base; break; }
+      }
+    }
+  }
+  const range = from ? `${from}..HEAD` : "HEAD";
+  const out = await gitOk(repo, ["log", "--reverse", "--format=%H%x09%h%x09%cs%x09%s", range]);
+  if (!out) return [];
+  const unpushed = upstream ? new Set((await gitOk(repo, ["rev-list", `${upstream}..HEAD`]))?.split("\n").filter(Boolean)) : undefined;
+  return out.split("\n").filter(Boolean).map((l) => {
+    const [sha, short, date, subject] = l.split("\t");
+    return { sha, short, date, subject, pushed: unpushed ? !unpushed.has(sha) : false };
+  });
+}
+
+// ─────────────────────────────── diffs ───────────────────────────────
+
+export interface Hunk { oldStart: number; oldLines: number; newStart: number; newLines: number }
+
+export interface FileDiff {
+  status: "added" | "deleted" | "modified" | "renamed";
+  oldPath?: string;
+  newPath?: string;
+  hunks: Hunk[];
+}
+
+/** `git show -U0` of one commit, parsed: files and their hunks (1-based lines). */
+export function parseDiff(text: string): FileDiff[] {
+  const files: FileDiff[] = [];
+  let cur: FileDiff | undefined;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      const m = /^diff --git a\/(.*) b\/(.*)$/.exec(line);
+      cur = { status: "modified", oldPath: m?.[1], newPath: m?.[2], hunks: [] };
+      files.push(cur);
+    } else if (!cur) continue;
+    else if (line.startsWith("new file mode")) { cur.status = "added"; cur.oldPath = undefined; }
+    else if (line.startsWith("deleted file mode")) { cur.status = "deleted"; cur.newPath = undefined; }
+    else if (line.startsWith("rename from ")) { cur.status = "renamed"; cur.oldPath = line.slice(12); }
+    else if (line.startsWith("rename to ")) cur.newPath = line.slice(10);
+    else if (line.startsWith("@@")) {
+      const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+      if (m) cur.hunks.push({ oldStart: +m[1], oldLines: m[2] === undefined ? 1 : +m[2], newStart: +m[3], newLines: m[4] === undefined ? 1 : +m[4] });
+    }
+  }
+  return files;
+}
+
+export interface SymbolChange {
+  path: string;
+  /** Dotted outline name; undefined for changes outside any named block, or a whole-file add/delete. */
+  symbol?: string;
+  kind: "added" | "changed" | "removed";
+  added: number;
+  removed: number;
+  /** 1-based lines in the commit's version (or the parent's, when removed). */
+  lines?: { start: number; end: number };
+}
+
+/** The innermost outline node containing lines [a, b] (1-based), with its dotted name. */
+function innermost(nodes: OutlineNode[], a: number, b: number, prefix = ""): { name: string; node: OutlineNode } | undefined {
+  for (const n of nodes) {
+    if (n.start + 1 <= a && b <= n.end + 1) {
+      const name = prefix ? `${prefix}.${n.name}` : n.name;
+      return innermost(n.children, a, b, name) ?? { name, node: n };
+    }
+  }
+  return undefined;
+}
+
+function names(nodes: OutlineNode[], prefix = "", out = new Set<string>()): Set<string> {
+  for (const n of nodes) {
+    const name = prefix ? `${prefix}.${n.name}` : n.name;
+    out.add(name);
+    names(n.children, name, out);
+  }
+  return out;
+}
+
+/**
+ * What a commit changed, per symbol: each hunk is placed in the innermost
+ * named block of the file — on the commit's side for added or changed lines,
+ * on the parent's side for lines only removed. A symbol is "added" when the
+ * parent's outline does not have it, "removed" when the commit's does not.
+ */
+export async function commitChanges(repo: string, sha: string): Promise<SymbolChange[]> {
+  const diff = parseDiff(await git(repo, ["show", "--format=", "-U0", "--no-color", "--find-renames", "--no-ext-diff", sha]));
+  const parent = (await gitOk(repo, ["rev-parse", `${sha}^`]))?.trim();
+  const out: SymbolChange[] = [];
+  for (const f of diff) {
+    const p = (f.newPath ?? f.oldPath)!;
+    if (f.status === "added" || f.status === "deleted") {
+      const n = f.hunks.reduce((s, h) => s + (f.status === "added" ? h.newLines : h.oldLines), 0);
+      out.push({ path: p, kind: f.status === "added" ? "added" : "removed", added: f.status === "added" ? n : 0, removed: f.status === "deleted" ? n : 0 });
+      continue;
+    }
+    const newText = (await gitOk(repo, ["show", `${sha}:${f.newPath}`])) ?? "";
+    const oldText = parent && f.oldPath ? (await gitOk(repo, ["show", `${parent}:${f.oldPath}`])) ?? "" : "";
+    const lang = langOf(p);
+    const newOutline = outline(newText, lang);
+    const oldOutline = outline(oldText, lang);
+    const newNames = names(newOutline), oldNames = names(oldOutline);
+    const bySymbol = new Map<string, SymbolChange>();
+    const newLines = newText.split(/\r?\n/), oldLines = oldText.split(/\r?\n/);
+    // Line by line: a hunk can mix a removed function with an added one next
+    // to it, and carries blank separator lines that belong to neither. Each
+    // non-blank added line goes to the innermost symbol on the commit's side,
+    // each removed one to the innermost symbol on the parent's side.
+    const count = (side: "new" | "old", line: number) => {
+      const text = (side === "new" ? newLines : oldLines)[line - 1] ?? "";
+      if (!text.trim()) return;
+      const hit = innermost(side === "new" ? newOutline : oldOutline, line, line);
+      const key = hit?.name ?? "";
+      let c = bySymbol.get(key);
+      if (!c) {
+        const kind = !hit ? "changed" : !oldNames.has(hit.name) ? "added" : !newNames.has(hit.name) ? "removed" : "changed";
+        c = { path: p, symbol: hit?.name, kind, added: 0, removed: 0,
+          lines: hit ? { start: hit.node.start + 1, end: hit.node.end + 1 } : undefined };
+        bySymbol.set(key, c);
+      }
+      if (side === "new") c.added++; else c.removed++;
+    };
+    for (const h of f.hunks) {
+      for (let l = h.newStart; l < h.newStart + h.newLines; l++) count("new", l);
+      for (let l = h.oldStart; l < h.oldStart + h.oldLines; l++) count("old", l);
+    }
+    out.push(...bySymbol.values());
+  }
+  return out;
+}
+
+/** The unified diff of one file in a commit, with a little context — for drawing. */
+export async function fileDiffText(repo: string, sha: string, file: string, context = 3): Promise<string> {
+  return (await gitOk(repo, ["show", "--format=", `-U${context}`, "--no-color", "--no-ext-diff", sha, "--", file])) ?? "";
+}
+
+/** The repositories a lens covers: the base itself, or the git folders right under it. */
+export async function reposOf(base: string, named: string[] = []): Promise<{ name: string; dir: string }[]> {
+  if (await isRepo(base) && (await gitOk(base, ["rev-parse", "--show-toplevel"]))?.trim() === path.resolve(base)) {
+    return [{ name: "", dir: base }];
+  }
+  const out: { name: string; dir: string }[] = [];
+  for (const n of named) {
+    const dir = path.join(base, n);
+    if (await isRepo(dir)) out.push({ name: n, dir });
+  }
+  return out;
+}

@@ -1,0 +1,53 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { commitChanges, parseDiff, taskCommits, taskOfBranch } from "../src/git";
+
+function repo(): { dir: string; commit: (msg: string) => string; g: (...a: string[]) => string } {
+  const dir = mkdtempSync(path.join(tmpdir(), "patchlens-git-"));
+  const g = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  g("config", "user.email", "t@example.com");
+  g("config", "user.name", "t");
+  const commit = (msg: string) => { g("add", "-A"); g("commit", "-qm", msg); return g("rev-parse", "HEAD").trim(); };
+  return { dir, commit, g };
+}
+
+test("branch names give the task", () => {
+  assert.equal(taskOfBranch("SHOP-1234-split-weekly-pull"), "SHOP-1234");
+  assert.equal(taskOfBranch("feature/SHOP-77-x"), "SHOP-77");
+  assert.equal(taskOfBranch("master"), undefined);
+});
+
+test("parseDiff: added, deleted, renamed, hunks with and without counts", () => {
+  const d = parseDiff([
+    "diff --git a/n.py b/n.py", "new file mode 100644", "@@ -0,0 +1,3 @@",
+    "diff --git a/old.py b/old.py", "deleted file mode 100644", "@@ -1,2 +0,0 @@",
+    "diff --git a/a.py b/b.py", "similarity index 90%", "rename from a.py", "rename to b.py", "@@ -4 +4 @@",
+  ].join("\n"));
+  assert.deepEqual(d.map((f) => [f.status, f.oldPath, f.newPath]), [["added", undefined, "n.py"], ["deleted", "old.py", undefined], ["renamed", "a.py", "b.py"]]);
+  assert.deepEqual(d[2].hunks[0], { oldStart: 4, oldLines: 1, newStart: 4, newLines: 1 });
+});
+
+test("commitChanges places each hunk in its symbol: added, changed, removed", async () => {
+  const r = repo();
+  writeFileSync(path.join(r.dir, "x.py"), "class A:\n    def run(self):\n        return 1\n\n\ndef gone():\n    pass\n");
+  writeFileSync(path.join(r.dir, "tmp.py"), "x = 1\n");
+  const base = r.commit("base");
+  writeFileSync(path.join(r.dir, "x.py"), "class A:\n    def run(self):\n        return 2\n\n    def stop(self):\n        pass\n");
+  rmSync(path.join(r.dir, "tmp.py"));
+  const sha = r.commit("change");
+  const ch = await commitChanges(r.dir, sha);
+  const row = (c: (typeof ch)[0]) => `${c.kind} ${c.path} ${c.symbol ?? "-"} +${c.added} -${c.removed}`;
+  assert.deepEqual(ch.map(row).sort(), [
+    "added x.py A.stop +2 -0",
+    "changed x.py A.run +1 -1",
+    "removed tmp.py - +0 -1",
+    "removed x.py gone +0 -2",
+  ].sort());
+  const commits = await taskCommits(r.dir, base);
+  assert.deepEqual(commits.map((c) => c.subject), ["change"]);
+});
