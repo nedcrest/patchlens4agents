@@ -431,3 +431,9 @@ test("brace outline: TS class methods without a keyword; declarations inside str
   assert.equal(at(findSymbol(ts, "brace", "LensPanel.commits")), "7-10");
   assert.equal(at(findSymbol(ts, "brace", "load")), "none");
 });
+
+test("brace mask: JS/TS regex literals with braces are not code; division is not a regex", () => {
+  const ts = "function a(s: string) {\n  if (/^\\s*(\\{|\\.)/.test(s)) return 1;\n  const r = x / 2 / y;\n  return s.replace(/[{}]/g, \"\");\n}\nfunction b() {}\n";
+  assert.equal(at(findSymbol(ts, "brace", "a")), "1-5");
+  assert.equal(at(findSymbol(ts, "brace", "b")), "6-6");
+});

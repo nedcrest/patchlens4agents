@@ -335,12 +335,32 @@ function maskCode(lines: string[], family: Family): string[] {
       if (c2 === "/*" || (family === "sql" && c2 === "{#")) { block = c2 === "/*" ? "*/" : "#}"; blank(j, j + 2); j++; continue; }
       if (family === "c" && c3 === '"""') { multi = '"""'; fill(j, j + 3); j += 2; continue; }
       if (family === "c" && c === "`") { multi = "`"; fill(j, j + 1); continue; }
+      // A JS/TS regex literal (/\{…\}/ holds braces): a "/" where a value may
+      // start — after ( , = : [ ! & | ? { } ; or at the line's start — not
+      // after a name or ")" (that is division).
+      if (family === "c" && c === "/" && /[(,=:[!&|?{};]|^$/.test(s.slice(0, j).trimEnd().slice(-1))) {
+        const end = regexEnd(s, j);
+        if (end > j) { fill(j, end + 1); j = end; continue; }
+      }
       if (c === '"' || c === "'") { q = c; qStart = j; fill(j, j + 1); }
     }
     // A brace-language string never spans lines: an unclosed quote was text.
     if (q && family === "c") for (let k = qStart; k < s.length; k++) out[k] = s[k];
     return out.join("");
   });
+}
+
+/** The index of the "/" closing a regex literal opened at `start`, or -1. */
+function regexEnd(s: string, start: number): number {
+  let inClass = false;
+  for (let k = start + 1; k < s.length; k++) {
+    const c = s[k];
+    if (c === "\\") { k++; continue; }
+    if (inClass) { if (c === "]") inClass = false; continue; }
+    if (c === "[") inClass = true;
+    else if (c === "/") return k;
+  }
+  return -1;
 }
 
 /**
