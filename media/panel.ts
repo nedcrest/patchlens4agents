@@ -22,13 +22,15 @@ interface State {
   open: string[]; code: string[]; groups: Record<string, boolean>; filter: string;
   /** Tree: open folders ("d:"), files ("f:") and symbols ("s:file#a.b"). */
   treeOpen: string[]; treeOnly: boolean; treeSeed: string; treeHidden: boolean;
+  /** Pixel widths from the sliders: a tile's minimum width, the tree's width. */
+  tileW: number; treeW: number;
   /** The tile looked at last, marked in both views. */
   selected: string;
 }
 
 const vscode = acquireVsCodeApi();
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "",
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460,
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -55,6 +57,31 @@ function htmlEl(tag: "div" | "span" | "p", cls: string, html: string): HTMLEleme
   e.innerHTML = html;
   return e;
 }
+
+/** A width slider bound to a CSS variable; the value is remembered. */
+function slider(label: string, title: string, key: "tileW" | "treeW", min: number, max: number): HTMLElement {
+  const box = el("label", "slider");
+  box.title = title;
+  const input = el("input");
+  input.type = "range";
+  input.min = String(min);
+  input.max = String(max);
+  input.step = "10";
+  input.value = String(state[key]);
+  input.addEventListener("input", () => {
+    state[key] = Number(input.value);
+    applyWidths();
+    save();
+  });
+  box.append(el("span", undefined, label), input);
+  return box;
+}
+
+function applyWidths(): void {
+  document.documentElement.style.setProperty("--tileW", `${state.tileW}px`);
+  document.documentElement.style.setProperty("--treeW", `${state.treeW}px`);
+}
+applyWidths();
 
 function button(label: string, title: string, onClick: (e: MouseEvent) => void, cls = ""): HTMLButtonElement {
   const b = el("button", `btn ${cls}`.trim(), label);
@@ -103,6 +130,8 @@ function render(): void {
   tools.appendChild(filter);
   tools.appendChild(button("Expand all", "Open every group and tile", () => setAll(true)));
   tools.appendChild(button("Collapse all", "Close every group, tile and code segment", () => setAll(false)));
+  tools.appendChild(slider("Tiles", "How wide a tile is; wider tiles mean fewer per row", "tileW", 220, 1000));
+  if (!state.treeHidden) tools.appendChild(slider("Tree", "How wide the project tree is", "treeW", 260, 1000));
   tools.appendChild(button(state.treeHidden ? "Show tree" : "Hide tree", "The project tree on the left: where each tile lives",
     () => { state.treeHidden = !state.treeHidden; save(); render(); }, "quiet"));
   tools.appendChild(button("JSON", "Open the lens file", () => vscode.postMessage({ type: "raw" }), "quiet"));
@@ -462,7 +491,7 @@ function renderTree(): void {
 
 function row(depth: number, cls: string): HTMLElement {
   const r = el("div", `trow ${cls}`);
-  r.style.paddingLeft = `${depth * 13 + 4}px`;
+  r.style.paddingLeft = `${depth * 0.95 + 0.3}em`;
   return r;
 }
 

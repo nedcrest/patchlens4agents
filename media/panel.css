@@ -20,7 +20,8 @@ body {
   background: var(--vscode-editor-background);
   font: var(--vscode-font-size, 13px)/1.5 var(--vscode-font-family, sans-serif);
 }
-#app { max-width: 1400px; margin: 0 auto; }
+/* The whole width: wide and ultra-wide monitors get more tiles per row. */
+#app { margin: 0; }
 .loading, .pending { color: var(--muted); font-style: italic; }
 .hidden { display: none !important; }
 code { font-family: var(--mono); font-size: .92em; }
@@ -87,7 +88,7 @@ details.group > summary { border-left: 4px solid var(--tone); background: color-
 .group-body { padding: 6px 0 0 18px; border-left: 1px dashed var(--tone); margin-left: 12px; }
 
 /* ─── tiles ─── */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tileW, 340px), 100%), 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
 .tile {
   background: color-mix(in srgb, var(--tone) 7%, var(--card));
   border: 1px solid var(--line); border-left: 4px solid var(--tone); border-radius: var(--radius);
@@ -151,7 +152,7 @@ details.group > summary { border-left: 4px solid var(--tone); background: color-
 
 /* ─── layout: the tree on the left, tiles on the right ─── */
 .head { margin-bottom: 0; }
-.layout { display: grid; grid-template-columns: minmax(240px, 330px) minmax(0, 1fr); gap: 18px; align-items: start; padding-top: 14px; }
+.layout { display: grid; grid-template-columns: var(--treeW, 460px) minmax(0, 1fr); gap: 18px; align-items: start; padding-top: 14px; }
 .layout.no-tree { grid-template-columns: minmax(0, 1fr); }
 .layout.no-tree .tree { display: none; }
 @media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } .tree { position: static !important; max-height: 40vh !important; } }
@@ -161,11 +162,12 @@ details.group > summary { border-left: 4px solid var(--tone); background: color-
   max-height: calc(100vh - var(--headH, 120px) - 16px); overflow: auto;
   border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 4px 10px;
   background: var(--vscode-sideBar-background, var(--card));
-  font: var(--vscode-font-size, 13px)/1.4 var(--vscode-font-family, sans-serif);
+  /* 50 % larger than the UI text (user, 2026-12-10): the tree is read, not glanced at. */
+  font: calc(var(--vscode-font-size, 13px) * 1.5)/1.4 var(--vscode-font-family, sans-serif);
 }
 .tree-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
 .tree-head .label { margin: 0; }
-.legend { padding: 0 8px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: .85em; }
+.legend { padding: 0 8px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: .9em; }
 .legend-row { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 
 .trow { display: flex; align-items: center; gap: 5px; padding-top: 1px; padding-bottom: 1px; padding-right: 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
@@ -187,7 +189,7 @@ body.vscode-light .trow.hit .tname { color: hsl(var(--hue, 210) 70% 36%); }
 .ticon.k-cte, .ticon.k-macro { color: var(--vscode-symbolIcon-moduleForeground, #75beff); }
 .tname { overflow: hidden; text-overflow: ellipsis; }
 .dots { display: inline-flex; gap: 3px; margin-left: 2px; }
-.dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: hsl(var(--h, 210) 62% 60%); }
+.dot { width: .62em; height: .62em; border-radius: 50%; flex: 0 0 auto; background: hsl(var(--h, 210) 62% 60%); }
 .tstatus { font-size: .7em; color: var(--proposed); border: 1px dashed var(--proposed); border-radius: 6px; padding: 0 4px; }
 .topen { margin-left: auto; padding-left: 8px; color: var(--muted); visibility: hidden; }
 .trow:hover .topen { visibility: visible; }
@@ -195,3 +197,7 @@ body.vscode-light .trow.hit .tname { color: hsl(var(--hue, 210) 70% 36%); }
 
 /* The tile looked at last, matching its row in the tree. */
 .tile.sel { box-shadow: 0 0 0 2px hsl(var(--hue, 210) 62% 58%); }
+
+.slider { display: inline-flex; align-items: center; gap: 6px; font-size: .85em; color: var(--muted); }
+.slider input { width: 120px; accent-color: var(--accent); }
+.tree-head .btn, .tree-head .label { font-size: .7em; }
