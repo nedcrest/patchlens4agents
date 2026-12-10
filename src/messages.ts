@@ -44,7 +44,9 @@ export type ApprovalState = "none" | "waiting" | "approved" | "stale";
 
 export interface Stages {
   /** Staged changes with the agent's whys (precommit.yaml), when there are any. */
-  precommit?: { changes: number; missing: number; state: ApprovalState; why: string };
+  /** `drift`: what is staged now differs from what the agent described in
+   *  precommit.yaml — he cannot approve what he was not shown. */
+  precommit?: { changes: number; missing: number; state: ApprovalState; why: string; drift?: string };
   push: { state: ApprovalState; why: string; target: string; commits: string[] };
   /** The PR text the agent drafted (pr.md), when there is one. */
   pr?: { state: ApprovalState; why: string; title: string; html: string; base: string };
@@ -83,7 +85,8 @@ export type ToHost =
   | { type: "outline"; path: string; gen: number }
   | { type: "openAt"; path: string; line?: number; end?: number }
   | { type: "commit"; repo: string; sha: string; gen: number }
-  | { type: "approve"; kind: "commit" | "push" | "pr" }
+  /** `gen`: the drawing he approved from — the host refuses if anything moved since. */
+  | { type: "approve"; kind: "commit" | "push" | "pr"; gen: number }
   | { type: "comment"; phase: "plan" | "precommit"; target: string; where: string; text: string }
   | { type: "diff"; key: string; repo: string; sha: string; path: string; start?: number; end?: number; gen: number };
 

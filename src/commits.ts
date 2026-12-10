@@ -96,3 +96,14 @@ export function missingWhys(note: CommitNote): string[] {
   for (const c of note.changes) if (!c.why.trim()) out.push(`${c.path}${c.symbol ? " › " + c.symbol : ""}`);
   return out;
 }
+
+/** What is staged vs what the agent described in precommit.yaml, by file and
+ *  symbol: "" when they match. He cannot approve what he was not shown. */
+export function stagedDrift(staged: { path: string; symbol?: string }[], told: { path: string; symbol?: string }[]): string {
+  const key = (c: { path: string; symbol?: string }) => `${c.path}${c.symbol ? " › " + c.symbol : ""}`;
+  const now = new Set(staged.map(key)), said = new Set(told.map(key));
+  const unseen = [...now].filter((k) => !said.has(k));
+  const gone = [...said].filter((k) => !now.has(k));
+  return [unseen.length ? `staged but not described: ${unseen.join(", ")}` : "", gone.length ? `described but not staged: ${gone.join(", ")}` : ""]
+    .filter(Boolean).join("; ");
+}

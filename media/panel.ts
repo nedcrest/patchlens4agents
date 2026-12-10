@@ -138,7 +138,8 @@ function render(): void {
   head.appendChild(line);
   const meta = [lens.created, lens.agent, `${lens.tileCount} tiles`, lens.repos.length ? lens.repos.join(", ") : ""].filter(Boolean);
   head.appendChild(el("div", "meta", meta.join(" · ")));
-  if (lens.commits.length) head.appendChild(stripEl());
+  // Also before the first commit: that is exactly when the first commit waits for him.
+  if (lens.commits.length || lens.stages.precommit || lens.stages.pr) head.appendChild(stripEl());
 
   const tools = el("div", "tools");
   const filter = el("input", "filter");
@@ -514,6 +515,7 @@ function stripEl(): HTMLElement {
   const go = (view: string) => {
     state.view = view;
     state.selected = "";
+    state.drawer = "";        // a diff belongs to the view it was opened in
     save();
     indexTouched();
     render();
@@ -583,7 +585,7 @@ function stripEl(): HTMLElement {
   wrap.appendChild(box);
   // "Your turn", in words (takeaway 7).
   const waits = [st?.precommit && st.precommit.state !== "approved" ? "the commit" : "", st?.push.state === "waiting" && pending.length ? "push" : "", st?.pr?.state === "waiting" ? "the PR" : "",
-    st?.push.state === "stale" ? "push again (new commits since you approved)" : "", st?.pr?.state === "stale" ? "the PR again" : ""].filter(Boolean);
+    st?.push.state === "stale" && pending.length ? "push again (new commits since you approved)" : "", st?.pr?.state === "stale" ? "the PR again" : ""].filter(Boolean);
   if (waits.length) wrap.appendChild(el("div", "st-turn", `The agent waits for your approval: ${waits.join(", ")}`));
   const open = (lens?.inputs ?? []).filter((x) => x.status === "open").length;
   if (open) wrap.appendChild(el("div", "st-note", `💬 ${open} comment${open === 1 ? "" : "s"} wait${open === 1 ? "s" : ""} for the agent to read`));
@@ -601,7 +603,7 @@ function stagedCommit(): ViewCommit {
  * approved, says the state in words, and records his approval for the agent.
  * The agent pushes / opens the PR; PatchLens never does.
  */
-function approvalEl(kind: "commit" | "push" | "pr", st: { state: string; why: string }, what: HTMLElement): HTMLElement {
+function approvalEl(kind: "commit" | "push" | "pr", st: { state: string; why: string }, what: HTMLElement, blocked?: string): HTMLElement {
   const box = el("section", `approval a-${st.state}`);
   const head = el("div", "approval-head");
   const words: Record<string, string> = {
@@ -614,9 +616,16 @@ function approvalEl(kind: "commit" | "push" | "pr", st: { state: string; why: st
   head.appendChild(el("span", "approval-state", words[st.state] ?? st.why));
   box.appendChild(head);
   box.appendChild(what);
-  if (st.state === "waiting" || st.state === "stale") {
+  if (blocked) {
+    box.appendChild(el("p", "warn", blocked));
+  } else if (st.state === "waiting" || st.state === "stale") {
+    const drawnFrom = gen;     // the drawing he is looking at; the host refuses if it moved on
     const b = button({ commit: "Approve commit", push: "Approve push", pr: "Approve PR (draft)" }[kind],
-      "Records your approval of exactly this; the agent acts on it", () => send({ type: "approve", kind }), "on approve-btn");
+      "Records your approval of exactly this; the agent acts on it", () => {
+        b.disabled = true;     // one click, one approval
+        b.textContent = "Recording…";
+        send({ type: "approve", kind, gen: drawnFrom });
+      }, "on approve-btn");
     box.appendChild(b);
   }
   return box;
@@ -664,7 +673,9 @@ function renderCommitView(main: HTMLElement): void {
   if (c.sha === "staged" && lens.stages.precommit) {
     const what = el("div", "approval-what");
     what.appendChild(el("div", "label", `${lens.stages.precommit.changes} staged changes, with the whys below — any change to what is staged makes the approval stale`));
-    main.appendChild(approvalEl("commit", lens.stages.precommit, what));
+    const d = lens.stages.precommit.drift;
+    main.appendChild(approvalEl("commit", lens.stages.precommit, what,
+      d ? `What is staged is not what the agent described — ${d}. Ask the agent to run patchlens precommit again; then approve.` : undefined));
   }
   if (!data) { main.appendChild(el("p", "pending", "Reading the commit…")); return; }
   // One group per file, in the commit's order.

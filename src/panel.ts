@@ -19,9 +19,8 @@ import { fileOutline, listDir } from "./tree";
 import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
 import { addApproval, INDEX_KIND, judge, readApprovals } from "./approvals";
 import { addInput, readInputs } from "./inputs";
-import { parseNote } from "./commits";
-import { missingWhys, readNotes, type ReadNote } from "./commits";
-import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, pushTarget, reposOf } from "./git";
+import { missingWhys, parseNote, readNotes, stagedDrift, type CommitNote, type ReadNote } from "./commits";
+import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, pushTarget, reposOf, stagedChanges } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
@@ -150,7 +149,7 @@ export class LensPanel {
     view.commits = await this.commits(this.lens).catch(() => []);
     view.inputs = await readInputs(this.lensDir);
     void this.watchGit();
-    view.stages = await this.stages(this.lens, view.commits).catch(() => ({ push: { state: "none" as const, why: "", target: "", commits: [] } }));
+    view.stages = await this.stages(this.lens, view.commits, gen).catch(() => ({ push: { state: "none" as const, why: "", target: "", commits: [] } }));
     this.post({ type: "lens", lens: view, gen });
   }
 
@@ -207,12 +206,10 @@ export class LensPanel {
   private get lensDir(): string { return path.dirname(this.uri.fsPath); }
 
   /** Where the task stands: pre-commit, the push and its approval, the PR. */
-  private async stages(lens: Lens, commits: ViewCommit[]): Promise<Stages> {
+  private async stages(lens: Lens, commits: ViewCommit[], gen: number): Promise<Stages> {
     const dir = this.lensDir;
     const approvals = await readApprovals(dir);
-    const heads = await headsOf(this.base, lens.repos);
-    const index = await indexOf(this.base, lens.repos);
-    const prText = await fs.readFile(path.join(dir, "pr.md"), "utf8").catch(() => undefined);
+    const { heads, index, prText } = await this.now(lens);
     const state = (kind: "commit" | "push" | "pr", needed: boolean): { state: ApprovalState; why: string } => {
       const v = judge(approvals, kind, heads, { index: kind === "commit" ? index : undefined, text: kind === "pr" ? prText : undefined });
       if (v.ok) return { state: "approved", why: v.why };
@@ -227,8 +224,12 @@ export class LensPanel {
     };
     try {
       const pre = parseNote(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8")).note;
-      if (pre?.changes.length) stages.precommit = { changes: pre.changes.length, missing: missingWhys(pre).length, ...state("commit", true) };
+      if (pre?.changes.length) {
+        const drift = await this.drift(pre, lens);
+        stages.precommit = { changes: pre.changes.length, missing: missingWhys(pre).length, ...state("commit", true), drift };
+      }
     } catch { /* nothing staged for review */ }
+    this.drawn = { gen, heads, index, prText, drift: stages.precommit?.drift };
     try {
       const pr = await fs.readFile(path.join(dir, "pr.md"), "utf8");
       const [first, ...rest] = pr.split("\n");
@@ -237,16 +238,47 @@ export class LensPanel {
     return stages;
   }
 
-  /** He pressed "Approve": record exactly what he saw — the HEADs, the commits,
-   *  the PR text. The agent acts on it; PatchLens never pushes. */
-  private async approve(kind: "commit" | "push" | "pr"): Promise<void> {
+  /** What the last drawing showed: the approval binds this, not the state at the click. */
+  private drawn?: { gen: number; heads: Record<string, string>; index: Record<string, string>; prText?: string; drift?: string };
+
+  private async now(lens: Lens) {
+    return {
+      heads: await headsOf(this.base, lens.repos),
+      index: await indexOf(this.base, lens.repos),
+      prText: await fs.readFile(path.join(this.lensDir, "pr.md"), "utf8").catch(() => undefined),
+    };
+  }
+
+  /** Staged now vs described in precommit.yaml, by file and symbol; "" when they match. */
+  private async drift(pre: CommitNote, lens: Lens): Promise<string | undefined> {
+    const repo = (await reposOf(this.base, lens.repos)).find((r) => r.name === (pre.repo ?? ""));
+    if (!repo) return undefined;
+    return stagedDrift(await stagedChanges(repo.dir), pre.changes) || undefined;
+  }
+
+  /** He pressed "Approve" on drawing `gen`: record exactly what that drawing
+   *  showed — and refuse if anything moved since, so he never approves a state
+   *  he did not see. The agent acts on it; PatchLens never commits or pushes. */
+  private async approve(kind: "commit" | "push" | "pr", gen: number): Promise<void> {
     if (!this.lens) return;
-    const heads = await headsOf(this.base, this.lens.repos);
-    const index = kind === "commit" ? await indexOf(this.base, this.lens.repos) : undefined;
+    const shown = this.drawn;
+    const refuse = (why: string) => {
+      void vscode.window.showWarningMessage(`PatchLens: not recorded — ${why}. The lens is redrawn: look again, then approve.`);
+      return this.load();
+    };
+    if (!shown || shown.gen !== gen || gen !== this.gen) return refuse("the lens changed after it was drawn");
+    const now = await this.now(this.lens);
+    const same = (a: Record<string, string>, b: Record<string, string>) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+    if (!same(now.heads, shown.heads)) return refuse("a repository moved to another commit");
+    if (kind === "commit" && !same(now.index, shown.index)) return refuse("what is staged changed");
+    if (kind === "commit" && shown.drift) return refuse(`what is staged is not what the agent described (${shown.drift})`);
+    if (kind === "pr" && (shown.prText === undefined || now.prText !== shown.prText)) return refuse("the PR text changed");
     const commits = this.commitList.filter((c) => !c.pushed).map((c) => c.short);
-    let text: string | undefined;
-    if (kind === "pr") text = await fs.readFile(path.join(this.lensDir, "pr.md"), "utf8").catch(() => undefined);
-    await addApproval(this.lensDir, { kind, at: new Date().toISOString(), heads, commits, text, index, indexKind: index ? INDEX_KIND : undefined });
+    await addApproval(this.lensDir, {
+      kind, at: new Date().toISOString(), heads: shown.heads, commits,
+      text: kind === "pr" ? shown.prText : undefined,
+      index: kind === "commit" ? shown.index : undefined, indexKind: kind === "commit" ? INDEX_KIND : undefined,
+    });
     await this.load();
   }
 
@@ -349,7 +381,7 @@ export class LensPanel {
       }
       case "openAt": return this.openAt(m.path, m.line, m.end);
       case "commit": return m.sha === "staged" ? this.sendStaged(m.gen) : this.sendCommit(m.repo, m.sha, m.gen);
-      case "approve": return this.approve(m.kind);
+      case "approve": return this.approve(m.kind, m.gen);
       case "comment": {
         if (!m.text.trim()) return;
         await addInput(this.lensDir, { phase: m.phase, target: m.target, where: m.where, text: m.text.trim() });

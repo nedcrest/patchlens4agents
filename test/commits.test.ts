@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildNote, missingWhys, noteText, parseNote } from "../src/commits";
+import { buildNote, missingWhys, noteText, parseNote, stagedDrift } from "../src/commits";
 
 test("a rerun keeps the whys of changes still there and drops the rest", () => {
   const first = buildNote("abc", "", "s", [
@@ -26,4 +26,10 @@ test("a broken note says so instead of throwing", () => {
   assert.deepEqual(parseNote("commit: [").problems.length, 1);
   assert.match(parseNote("why: x\n").problems[0], /no 'commit'/);
   assert.match(parseNote("commit: a\nchanges: oops\n").problems[0], /should be a list/);
+});
+
+test("stagedDrift: what is staged but not described, and the reverse", () => {
+  assert.equal(stagedDrift([{ path: "a.ts", symbol: "f" }], [{ path: "a.ts", symbol: "f" }]), "");
+  assert.equal(stagedDrift([{ path: "a.ts", symbol: "f" }, { path: "b.ts" }], [{ path: "a.ts", symbol: "f" }, { path: "c.ts", symbol: "g" }]),
+    "staged but not described: b.ts; described but not staged: c.ts › g");
 });
