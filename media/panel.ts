@@ -41,6 +41,10 @@ const app = document.getElementById("app")!;
 let lens: ViewLens | undefined;
 /** Fetched code by tile id; cleared when the lens reloads. */
 const codeCache = new Map<string, CodeMsg>();
+/** Code asked for and not answered yet: one request per tile, however often it redraws. */
+const codePending = new Set<string>();
+/** The host's number for the lens on screen; replies for another one are dropped. */
+let gen = 0;
 
 interface CodeMsg { type: "code"; id: string; html?: string; lines?: string; cut?: number; via?: string; problem?: string }
 
@@ -129,7 +133,14 @@ function render(): void {
   filter.type = "search";
   filter.placeholder = "Filter tiles…";
   filter.value = state.filter;
-  filter.addEventListener("input", () => { state.filter = filter.value; save(); applyFilter(); });
+  filter.addEventListener("input", () => {
+    const was = state.filter.trim();
+    state.filter = filter.value;
+    save();
+    // Cleared: groups go back to how the user left them.
+    if (was && !state.filter.trim()) renderMain();
+    else applyFilter();
+  });
   tools.appendChild(filter);
   tools.appendChild(button("Expand all", "Open every group and tile", () => setAll(true)));
   tools.appendChild(button("Collapse all", "Close every group, tile and code segment", () => setAll(false)));
@@ -199,7 +210,12 @@ function groupEl(g: ViewGroup, depth: number, hue?: number): HTMLElement {
   d.style.setProperty("--d", String(depth));
   d.dataset.group = g.id;
   d.open = state.groups[g.id] ?? g.open;
-  d.addEventListener("toggle", () => { state.groups[g.id] = d.open; save(); });
+  d.addEventListener("toggle", () => {
+    // Opened by the filter, not by the user: not remembered.
+    if (state.filter.trim()) return;
+    state.groups[g.id] = d.open;
+    save();
+  });
   const s = el("summary");
   s.appendChild(el("span", "g-title", g.title));
   s.appendChild(el("span", "count", String(countTiles(g))));
@@ -224,7 +240,7 @@ function tileEl(t: ViewTile, depth: number): HTMLElement {
   box.dataset.id = t.id;
   box.dataset.d = String(depth);
   box.style.setProperty("--d", String(depth));
-  box.dataset.text = [t.title, t.where ?? "", stripTags(t.summary), t.tags.join(" ")].join(" ").toLowerCase();
+  box.dataset.text = subtreeText(t);
 
   const top = el("div", "tile-top");
   top.appendChild(el("span", "kind", iconFor(t)));
@@ -289,7 +305,10 @@ function codeEl(id: string): HTMLElement {
   const got = codeCache.get(id);
   if (!got) {
     box.appendChild(el("div", "pending", "Finding the code…"));
-    vscode.postMessage({ type: "code", id });
+    if (!codePending.has(id)) {
+      codePending.add(id);
+      vscode.postMessage({ type: "code", id, gen });
+    }
     return box;
   }
   if (got.problem) box.appendChild(el("div", "warn", got.problem));
@@ -303,6 +322,11 @@ function codeEl(id: string): HTMLElement {
 }
 
 const stripTags = (h: string) => h.replace(/<[^>]+>/g, "");
+
+/** What the filter searches: the tile and everything inside it. */
+function subtreeText(t: ViewTile): string {
+  return [t.title, t.where ?? "", stripTags(t.summary), t.tags.join(" "), ...t.tiles.map(subtreeText)].join(" ").toLowerCase();
+}
 
 // ─────────────────────────────── actions ───────────────────────────────
 
@@ -370,7 +394,11 @@ function goTo(id: string): void {
     return undefined;
   };
   (walk(lens?.groups ?? []) ?? []).forEach((p) => toggleIn(state.open, p, true));
-  if (state.filter) { state.filter = ""; }
+  if (state.filter) {
+    state.filter = "";
+    const box = app.querySelector<HTMLInputElement>("input.filter");
+    if (box) box.value = "";
+  }
   state.selected = id;
   save();
   renderMain();
@@ -396,7 +424,10 @@ function setAll(on: boolean): void {
 
 function applyFilter(): void {
   const q = state.filter.trim().toLowerCase();
-  app.querySelectorAll<HTMLElement>(".tile").forEach((t) => {
+  // Children before parents (reverse document order), so a parent sees which
+  // of its children stay; `data-text` holds the whole subtree, so a match
+  // inside a closed parent keeps the parent.
+  Array.from(app.querySelectorAll<HTMLElement>(".tile")).reverse().forEach((t) => {
     t.classList.toggle("hidden", !!q && !(t.dataset.text ?? "").includes(q) && !t.querySelector(`.tile:not(.hidden)`));
   });
   // Deepest groups first, so a parent sees whether its children stayed.
@@ -441,12 +472,15 @@ function indexTouched(): void {
       byDir.get(d)!.add(t.group);
     }
   }
-  // First look at this lens: open the way to everything it touches.
-  if (lens && state.treeSeed !== lens.file) {
-    state.treeSeed = lens.file;
-    state.treeOpen = [];
-    for (const d of byDir.keys()) state.treeOpen.push("d:" + d);
-    for (const f of byFile.keys()) state.treeOpen.push("f:" + f);
+  // Open the way to everything the lens touches — on first look, and again
+  // when the agent's rewrite touches something new (what the user closed by
+  // hand stays closed otherwise).
+  const seed = lens ? `${lens.file}\n${[...byFile.keys()].sort().join("\n")}` : "";
+  if (lens && state.treeSeed !== seed) {
+    if (!state.treeSeed.startsWith(lens.file + "\n")) state.treeOpen = [];
+    state.treeSeed = seed;
+    for (const d of byDir.keys()) toggleIn(state.treeOpen, "d:" + d, true);
+    for (const f of byFile.keys()) toggleIn(state.treeOpen, "f:" + f, true);
     save();
   }
 }
@@ -530,7 +564,7 @@ function dirNode(rel: string, name: string, depth: number): HTMLElement {
 
   const entries = dirs.get(rel);
   if (!entries) {
-    if (!asked.has(key)) { asked.add(key); vscode.postMessage({ type: "list", path: rel }); }
+    if (!asked.has(key)) { asked.add(key); vscode.postMessage({ type: "list", path: rel, gen }); }
     wrap.appendChild(row(depth + 1, "muted pending").appendChild(el("span", undefined, "…")).parentElement!);
     return wrap;
   }
@@ -569,7 +603,7 @@ function fileNode(rel: string, name: string, depth: number): HTMLElement {
 
   const nodes = outlines.get(rel);
   if (!nodes) {
-    if (!asked.has(key)) { asked.add(key); vscode.postMessage({ type: "outline", path: rel }); }
+    if (!asked.has(key)) { asked.add(key); vscode.postMessage({ type: "outline", path: rel, gen }); }
     const p = row(depth + 1, "muted pending");
     p.appendChild(el("span", undefined, "reading…"));
     wrap.appendChild(p);
@@ -653,7 +687,8 @@ function cycle(hits: Touched[]): void {
 /** Open the tree down to a tile and mark it. */
 function revealInTree(id: string, scroll: boolean): void {
   const t = lens?.touched.find((x) => x.id === id);
-  if (!t || state.treeHidden) return;
+  if (state.treeHidden) return;
+  if (!t) { renderTree(); return; }   // not in the tree: still clear the old mark
   for (const d of parentDirs(t.file)) toggleIn(state.treeOpen, "d:" + d, true);
   toggleIn(state.treeOpen, "f:" + t.file, true);
   save();
@@ -664,6 +699,19 @@ function revealInTree(id: string, scroll: boolean): void {
   target?.scrollIntoView({ block: "nearest" });
 }
 
+/** Tiles the agent removed: no longer open, shown with code, or selected. */
+function forgetGone(): void {
+  if (!lens) return;
+  const ids = new Set<string>();
+  const walk = (ts: ViewTile[]) => ts.forEach((t) => { ids.add(t.id); walk(t.tiles); });
+  const groups = (gs: ViewGroup[]) => gs.forEach((g) => { walk(g.tiles); groups(g.groups); });
+  groups(lens.groups);
+  state.open = state.open.filter((id) => ids.has(id));
+  state.code = state.code.filter((id) => ids.has(id));
+  if (!ids.has(state.selected)) state.selected = "";
+  save();
+}
+
 // ─────────────────────────────── messages ───────────────────────────────
 
 window.addEventListener("message", (e: MessageEvent) => {
@@ -671,27 +719,45 @@ window.addEventListener("message", (e: MessageEvent) => {
   switch (m.type) {
     case "lens":
       lens = m.lens as ViewLens;
+      gen = Number(m.gen ?? 0);
+      // A new version of the lens: files may have changed on disk too.
       codeCache.clear();
+      codePending.clear();
+      dirs.clear();
+      outlines.clear();
+      asked.clear();
+      forgetGone();
       indexTouched();
       render();
       break;
     case "list":
+      if (m.gen !== gen) break;
       dirs.set(String(m.path ?? ""), m.entries as Entry[]);
       renderTree();
       break;
     case "outline":
+      if (m.gen !== gen) break;
       outlines.set(String(m.path), m.nodes as OutlineNode[]);
       renderTree();
       break;
-    case "code":
-      codeCache.set((m as unknown as CodeMsg).id, m as unknown as CodeMsg);
-      rerenderTile((m as unknown as CodeMsg).id);
+    case "code": {
+      const c = m as unknown as CodeMsg & { gen?: number };
+      if (c.gen !== gen) break;
+      codePending.delete(c.id);
+      codeCache.set(c.id, c);
+      if (lens) rerenderTile(c.id);
       break;
+    }
     case "recolour":
+      // New colours: everything fetched so far is in the old ones.
+      gen += 0.5;   // replies already on their way are now stale
       codeCache.clear();
-      renderMain();
+      codePending.clear();
+      if (lens) renderMain();
       break;
     case "error":
+      // Nothing may draw the old lens over the error now.
+      lens = undefined;
       app.textContent = "";
       app.appendChild(el("p", "warn big", String(m.message)));
       break;

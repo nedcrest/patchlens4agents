@@ -5,7 +5,7 @@ import { parseLens, type Group, type Tile } from "../../src/lens";
 import { outline, langOf } from "../../src/resolve/symbols";
 const lensFile = process.argv[2], out = process.argv[3];
 const base = path.resolve(path.dirname(lensFile), "../../..");
-const lens = parseLens(readFileSync(lensFile, "utf8"));
+const lens = parseLens(readFileSync(lensFile, "utf8"), lensFile);
 const vt = (t: Tile): any => ({ id: t.id, title: t.title, summary: t.summary, details: t.details, where: t.path ? t.path + (t.symbol ? " › " + t.symbol : "") : undefined,
   status: t.status, hasCode: !!t.path, change: t.change ? { why: t.change.why, diff: "<div class=diff>diff</div>" } : undefined,
   links: t.links.map((l) => ({ ...l, title: lens.byId.get(l.to)?.title ?? l.to })), tags: t.tags, tiles: t.tiles.map(vt) });
