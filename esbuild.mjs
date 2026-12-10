@@ -15,6 +15,9 @@ const targets = tests
   : [
       { entryPoints: ["src/extension.ts"], outfile: "dist/extension.js", platform: "node", format: "cjs", bundle: true, external: ["vscode"] },
       { entryPoints: ["media/panel.ts"], outfile: "dist/panel.js", platform: "browser", format: "iife", bundle: true },
+      // The CLI shares the resolver with the extension; no vscode in it.
+      { entryPoints: ["src/cli.ts"], outfile: "dist/patchlens.js", platform: "node", format: "cjs", bundle: true,
+        banner: { js: "#!/usr/bin/env node" } },
     ];
 
 for (const t of targets) {
