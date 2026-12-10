@@ -209,3 +209,43 @@ test("outline yaml: top-level keys and dbt '- name:' items only, no service keys
     "    item id 14-14",
   ]);
 });
+
+import { closest, outlineNames } from "../src/resolve/symbols";
+
+const TOML = `# top
+name = "x"
+
+[storage]
+data_dir = "data"
+
+[repos]
+default_exclude_dirs = [
+  ".git",
+]
+
+[[repos.entries]]
+alias = "a"
+
+[[repos.entries]]
+alias = "b"
+
+[chunking]
+max = 1
+`;
+
+test("toml: a table with its sub-tables, an array of tables, keys", () => {
+  assert.equal(at(findSymbol(TOML, "toml", "repos")), "7-16");
+  assert.equal(at(findSymbol(TOML, "toml", "repos.entries")), "12-16");
+  assert.equal(at(findSymbol(TOML, "toml", "chunking")), "18-19");
+  assert.equal(at(findSymbol(TOML, "toml", "repos.default_exclude_dirs")), "8-10");
+  assert.equal(at(findSymbol(TOML, "toml", "name")), "2-2");
+  assert.equal(at(findSymbol(TOML, "toml", "nope")), "none");
+  assert.deepEqual(shape(outline(TOML, "toml")), ["block storage 4-5", "block repos 7-16", "  block entries 12-16", "block chunking 18-19"]);
+});
+
+test("did you mean: a typo, a wrong parent, nothing close", () => {
+  const names = outlineNames(outline(PY, "python"));
+  assert.deepEqual(closest("Loader.logn", names), ["Loader.login"]);
+  assert.equal(closest("Reader.login", names)[0], "Loader.login");
+  assert.deepEqual(closest("completely_else", names), []);
+});

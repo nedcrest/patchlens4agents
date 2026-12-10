@@ -11,7 +11,7 @@
 
 export interface Block { start: number; end: number }
 
-export type Lang = "python" | "kotlin" | "sql" | "yaml" | "brace" | "other";
+export type Lang = "python" | "kotlin" | "sql" | "yaml" | "toml" | "brace" | "other";
 
 export function langOf(path: string): Lang {
   const ext = path.toLowerCase().split(".").pop() ?? "";
@@ -19,6 +19,7 @@ export function langOf(path: string): Lang {
   if (ext === "kt" || ext === "kts") return "kotlin";
   if (ext === "sql") return "sql";
   if (ext === "yml" || ext === "yaml") return "yaml";
+  if (ext === "toml" || ext === "ini" || ext === "cfg") return "toml";
   if (["ts", "tsx", "js", "jsx", "mjs", "java", "scala", "go", "cs", "rs", "swift", "c", "cpp", "h"].includes(ext)) return "brace";
   return "other";
 }
@@ -34,6 +35,7 @@ export function findSymbol(text: string, lang: Lang, symbol: string): Block | un
     case "brace": return nested(lines, parts, findBrace);
     case "yaml": return nested(lines, parts, findYaml);
     case "sql": return findSql(lines, symbol.trim(), { start: 0, end: lines.length - 1 });
+    case "toml": return findToml(lines, symbol.trim());
     default: return nested(lines, parts, findBrace) ?? nested(lines, parts, findPython);
   }
 }
@@ -317,6 +319,7 @@ export function outline(text: string, lang: Lang): OutlineNode[] {
     case "brace": return outlineBrace(lines);
     case "sql": return outlineSql(lines);
     case "yaml": return outlineYaml(lines);
+    case "toml": return outlineToml(lines);
     default: return [];
   }
 }
@@ -420,4 +423,110 @@ function nestByRange(
     stack.push(n);
   }
   return top;
+}
+
+// ─────────────────────────────── TOML / INI ───────────────────────────────
+
+const tomlHeader = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/;
+
+/**
+ * A table by its dotted name: `repos` is `[repos]` together with its
+ * sub-tables (`[[repos.entries]]`), up to the next table that is not under it.
+ * `repos.entries` is every `[[repos.entries]]` block. A key (`name = …`) is
+ * found inside the table named by the rest of the path, or at the top.
+ */
+function findToml(lines: string[], symbol: string): Block | undefined {
+  const under = (t: string) => t === symbol || t.startsWith(symbol + ".");
+  let start = -1, end = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const m = tomlHeader.exec(lines[i]);
+    if (!m) continue;
+    if (under(m[1])) {
+      if (start < 0) start = i;
+    } else if (start >= 0) {
+      end = i - 1;
+      break;
+    }
+  }
+  if (start >= 0) {
+    if (end < 0) end = lines.length - 1;
+    while (end > start && blank(lines[end])) end--;
+    return { start, end };
+  }
+  // A key: `table.key` or a top-level `key`.
+  const dot = symbol.lastIndexOf(".");
+  const table = dot > 0 ? symbol.slice(0, dot) : "";
+  const key = dot > 0 ? symbol.slice(dot + 1) : symbol;
+  const re = new RegExp(`^\\s*["']?${esc(key)}["']?\\s*=`);
+  let current = "";
+  for (let i = 0; i < lines.length; i++) {
+    const h = tomlHeader.exec(lines[i]);
+    if (h) { current = h[1]; continue; }
+    if (current === table && re.test(lines[i])) {
+      let e = i;
+      // A multi-line array, inline table or string value.
+      if (/[[{]\s*$|"""\s*$|'''\s*$/.test(lines[i])) {
+        for (let j = i + 1; j < lines.length; j++) { e = j; if (/^\s*[\]}]|"""|'''/.test(lines[j])) break; }
+      }
+      return { start: i, end: e };
+    }
+  }
+  return undefined;
+}
+
+/** Tables, nested by their dotted names; a repeated `[[x]]` shown once. */
+function outlineToml(lines: string[]): OutlineNode[] {
+  const top: OutlineNode[] = [];
+  const seen = new Map<string, OutlineNode>();
+  for (let i = 0; i < lines.length; i++) {
+    const m = tomlHeader.exec(lines[i]);
+    if (!m || seen.has(m[1])) continue;
+    const b = findToml(lines, m[1]);
+    const parts = m[1].split(".");
+    const node: OutlineNode = { name: parts[parts.length - 1], kind: "block", start: i, end: b?.end ?? i, children: [] };
+    seen.set(m[1], node);
+    const parent = seen.get(parts.slice(0, -1).join("."));
+    (parent ? parent.children : top).push(node);
+  }
+  return top;
+}
+
+// ─────────────────────────────── did you mean ───────────────────────────────
+
+/** Dotted names of everything in an outline: `Loader`, `Loader.login`, … */
+export function outlineNames(nodes: OutlineNode[], prefix = ""): string[] {
+  return nodes.flatMap((n) => {
+    const name = prefix ? `${prefix}.${n.name}` : n.name;
+    return [name, ...outlineNames(n.children, name)];
+  });
+}
+
+/** The closest names to a symbol that did not resolve, best first. */
+export function closest(symbol: string, names: string[], max = 3): string[] {
+  const want = symbol.toLowerCase();
+  const last = want.split(".").pop() ?? want;
+  return names
+    .map((n) => {
+      const low = n.toLowerCase();
+      const tail = low.split(".").pop() ?? low;
+      return { n, d: Math.min(distance(want, low), distance(last, tail) + 0.5) };
+    })
+    .filter((x) => x.d <= Math.max(2, Math.floor(last.length / 3)))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, max)
+    .map((x) => x.n);
+}
+
+function distance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return row[b.length];
 }
