@@ -11,27 +11,41 @@
 
 export interface Block { start: number; end: number }
 
-export type Lang = "python" | "kotlin" | "sql" | "yaml" | "toml" | "template" | "brace" | "other";
+export type Lang = "python" | "kotlin" | "rust" | "sql" | "yaml" | "toml" | "template" | "brace" | "other";
 
 export function langOf(path: string): Lang {
   const ext = path.toLowerCase().split(".").pop() ?? "";
   if (ext === "py" || ext === "pyi") return "python";
   if (ext === "kt" || ext === "kts") return "kotlin";
+  if (ext === "rs") return "rust";
   if (ext === "sql") return "sql";
   if (ext === "yml" || ext === "yaml") return "yaml";
   if (ext === "toml" || ext === "ini" || ext === "cfg") return "toml";
   if (["html", "htm", "jinja", "jinja2", "j2", "njk", "twig"].includes(ext)) return "template";
-  if (["ts", "tsx", "js", "jsx", "mjs", "java", "scala", "go", "cs", "rs", "swift", "c", "cpp", "h"].includes(ext)) return "brace";
+  if (["ts", "tsx", "js", "jsx", "mjs", "java", "scala", "go", "cs", "swift", "c", "cpp", "h"].includes(ext)) return "brace";
   return "other";
 }
 
 /** Find `symbol` (dotted for nesting: `Loader.login`) in `text`. */
+/** The same text asked about again (every tile in one file, a whole outline)
+ *  gets the same lines array, so the per-text masks are computed once. */
+let lastText = "";
+let lastLines: string[] = [];
+function linesOf(text: string): string[] {
+  if (text !== lastText) {
+    lastText = text;
+    lastLines = text.split(/\r?\n/);
+  }
+  return lastLines;
+}
+
 export function findSymbol(text: string, lang: Lang, symbol: string): Block | undefined {
-  const lines = text.split(/\r?\n/);
+  const lines = linesOf(text);
   const parts = splitSymbol(symbol);
   if (!parts.length) return undefined;
   switch (lang) {
     case "python": return nested(lines, parts, findPython);
+    case "rust": return findRust(lines, parts);
     case "kotlin":
     case "brace": return nested(lines, parts, findBrace);
     case "yaml": return nested(lines, parts, findYaml);
@@ -367,6 +381,140 @@ function parenEnd(code: string[], line: number, col: number, limit: number): num
   return limit;
 }
 
+// ─────────────────────────────── Rust ───────────────────────────────
+//
+// Its own mask and its own rules (his ask, 2026-12-10):
+// - `'a` is a lifetime, `'x'` / `'\n'` / `'\u{1F600}'` a char — an apostrophe
+//   opens a quote only when a char literal follows;
+// - strings may span lines; raw strings r"…", r#"…"#, br##"…"## hold anything;
+// - block comments nest;
+// - methods live in `impl` blocks, possibly several per type (`impl Foo`,
+//   `impl Display for Foo`), so `Foo.render` is searched in all of them;
+// - `#[…]` attributes above an item belong to it.
+
+const rustMaskCache = new WeakMap<string[], string[]>();
+
+function maskedRust(lines: string[]): string[] {
+  let m = rustMaskCache.get(lines);
+  if (!m) rustMaskCache.set(lines, (m = maskRust(lines)));
+  return m;
+}
+
+function maskRust(lines: string[]): string[] {
+  let comment = 0;            // nesting depth of /* */
+  let str = "";               // the closing token of an open string: '"' or '"###'
+  let raw = false;            // raw strings have no escapes
+  const charLit = /^'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^'\\])'/u;
+  return lines.map((s) => {
+    const out = s.split("");
+    const blank = (a: number, b: number) => { for (let k = a; k < b && k < s.length; k++) out[k] = " "; };
+    const fill = (a: number, b: number) => { for (let k = a; k < b && k < s.length; k++) out[k] = "_"; };
+    for (let j = 0; j < s.length; j++) {
+      const c = s[j], c2 = s.slice(j, j + 2);
+      if (comment) {
+        if (c2 === "/*") { comment++; blank(j, j + 2); j++; }
+        else if (c2 === "*/") { comment--; blank(j, j + 2); j++; }
+        else blank(j, j + 1);
+        continue;
+      }
+      if (str) {
+        if (!raw && c === "\\") { fill(j, j + 2); j++; continue; }
+        if (s.startsWith(str, j)) { fill(j, j + str.length); j += str.length - 1; str = ""; raw = false; }
+        else fill(j, j + 1);
+        continue;
+      }
+      if (c2 === "//") { blank(j, s.length); break; }
+      if (c2 === "/*") { comment = 1; blank(j, j + 2); j++; continue; }
+      // r"…", r#"…"#, br"…", b"…" — the prefix must not end an identifier (`bar"` is not b"…").
+      const rawM = /^(?:b?r)(#*)"/.exec(s.slice(j));
+      if (rawM && !/[\w]/.test(s[j - 1] ?? "")) {
+        str = '"' + rawM[1];
+        raw = true;
+        fill(j, j + rawM[0].length);
+        j += rawM[0].length - 1;
+        continue;
+      }
+      if (c === '"') { str = '"'; fill(j, j + 1); continue; }
+      if (c === "'") {
+        const ch = charLit.exec(s.slice(j));
+        if (ch) { fill(j, j + ch[0].length); j += ch[0].length - 1; }
+        // otherwise a lifetime: `'a` stays as it is
+      }
+    }
+    return out.join("");
+  });
+}
+
+const RUST_ITEM = "(?:pub(?:\\([^)]*\\))?\\s+)?(?:(?:async|const|unsafe|default|extern(?:\\s+\"[^\"]*\")?)\\s+)*";
+
+/** An item by name: fn, struct, enum, union, trait, mod, const, static, type, macro_rules!. */
+const rustDecl = (n: string) =>
+  new RegExp(`^\\s*${RUST_ITEM}(fn|struct|enum|union|trait|mod|const|static|type|macro_rules!)\\s+${n}${ID_END}`, "u");
+
+/** An impl block for a type: `impl Foo`, `impl<T> Foo<T>`, `impl Display for Foo`. */
+const rustImpl = (n: string) =>
+  new RegExp(`^\\s*(?:unsafe\\s+)?impl\\s*(?:<[^{]*?>)?\\s*(?:[^{]*?\\s+for\\s+)?(?:[\\w:]+::)?${n}${ID_END}`, "u");
+
+/** Every block named `name` in `within` (items, and impl blocks for a type), outermost first. */
+function rustBlocks(lines: string[], code: string[], name: string, within: Block, items = true): (Block & { decl: number })[] {
+  const n = esc(name);
+  const res = [rustDecl(n), rustImpl(n)];
+  const found: (Block & { decl: number; indent: number })[] = [];
+  for (let i = within.start; i <= within.end; i++) {
+    const kind = items && res[0].test(code[i]) ? 0 : res[1].test(code[i]) ? 1 : -1;
+    if (kind < 0) continue;
+    let start = i;
+    while (start > within.start && /^\s*#!?\[/.test(code[start - 1])) start--;
+    const end = braceEnd(code, i, code[i].search(/\b(fn|struct|enum|union|trait|mod|const|static|type|macro_rules!|impl)\b/), within.end);
+    found.push({ start, end, decl: i, indent: indentOf(code[i]) });
+  }
+  const top = Math.min(...found.map((f) => f.indent));
+  // Shallowest first, as the language server would pick.
+  return found.sort((a, b) => (a.indent === top ? 0 : 1) - (b.indent === top ? 0 : 1) || a.start - b.start);
+}
+
+function findRust(lines: string[], parts: Part[]): Block | undefined {
+  const code = maskedRust(lines);
+  let scopes: Block[] = [{ start: 0, end: lines.length - 1 }];
+  for (let p = 0; p < parts.length; p++) {
+    const lastPart = p === parts.length - 1;
+    const next: (Block & { decl: number })[] = [];
+    for (const sc of scopes) next.push(...rustBlocks(lines, code, parts[p].name, sc));
+    if (!next.length) return undefined;
+    if (lastPart) {
+      // The type itself (struct/enum/trait) over an impl block of it.
+      const item = next.find((b) => rustDecl(esc(parts[p].name)).test(code[b.decl]));
+      const pick = item ?? next[0];
+      return { start: pick.start, end: pick.end };
+    }
+    scopes = next.map((b) => ({ start: b.decl + 1, end: b.end }));
+  }
+  return undefined;
+}
+
+function outlineRust(lines: string[]): OutlineNode[] {
+  const code = maskedRust(lines);
+  const item = new RegExp(`^\\s*${RUST_ITEM}(fn|struct|enum|union|trait|mod|const|static|type|macro_rules!)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)`, "u");
+  const impl = /^\s*(?:unsafe\s+)?impl\s*(?:<[^{]*?>)?\s*(?:[^{]*?\s+for\s+)?(?:[\w:]+::)?([\p{L}_][\p{L}\p{N}_]*)/u;
+  const flat: OutlineNode[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = item.exec(code[i]);
+    const im = !m && impl.exec(code[i]);
+    if (!m && !im) continue;
+    const kw = m ? m[1] : "impl";
+    const name = m ? m[2] : (im as RegExpExecArray)[1];
+    let start = i;
+    while (start > 0 && /^\s*#!?\[/.test(code[start - 1])) start--;
+    const end = braceEnd(code, i, code[i].search(/\b(fn|struct|enum|union|trait|mod|const|static|type|macro_rules!|impl)\b/), lines.length - 1);
+    const kind: OutlineNode["kind"] = kw === "fn" ? "function" : kw === "const" || kw === "static" ? "constant"
+      : kw === "mod" || kw === "macro_rules!" ? "block" : "class";
+    flat.push({ name, kind, start, end, children: [] });
+  }
+  return nestByRange(flat, (child, parent) => {
+    if (child.kind === "function" && parent.kind === "class") child.kind = "method";
+  });
+}
+
 // ─────────────────────────────── YAML ───────────────────────────────
 
 /** `- name: X` list item (dbt schema files) or a `X:` key, as a block. */
@@ -409,9 +557,10 @@ export interface OutlineNode {
  * methods, functions, module constants, CTEs, macros, dbt schema items.
  */
 export function outline(text: string, lang: Lang): OutlineNode[] {
-  const lines = text.split(/\r?\n/);
+  const lines = linesOf(text);
   switch (lang) {
     case "python": return outlinePython(lines);
+    case "rust": return outlineRust(lines);
     case "kotlin":
     case "brace": return outlineBrace(lines);
     case "sql": return outlineSql(lines);

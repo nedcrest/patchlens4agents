@@ -9,6 +9,7 @@ resolves it, the tab will.
 | Python | `Loader`, `Loader.login`, `TIMEOUT` | class / def by indentation, decorators included; module or class attributes; a triple-quoted constant whole |
 | Kotlin, TS, Java… | `Exporter.export`; an extension `fun String.clean()` inside `Exporter` is `Exporter.clean` | declaration to its closing brace; bodiless classes and `fun f() = …` to the end of the expression |
 | Kotlin DSL | `symbol: '"weekly_sales"."orders"'` — in YAML, single quotes around the whole; or `weekly_sales.orders` | a block by its label: `report("weekly_sales") { table("orders") { … } }`. Quoted means "a label": it wins over a `val orders` of the same name |
+| Rust | `Clip`, `Clip.new`, `Clip.fmt`, `audio.duck`, `MAX`, `clamp` | items (fn, struct, enum, trait, mod, const, static, type, `macro_rules!`) with their `#[…]` attributes; `Type.method` is searched in every `impl` of the type, trait impls included; the type itself wins over its impls; lifetimes, char literals, raw strings and nested comments are understood |
 | SQL | `cleaned` | the CTE `cleaned as ( … )`, by its parentheses |
 | Jinja / dbt macros | `cents` | `{% macro cents(…) %}` … `{% endmacro %}` (also test, snapshot, materialization) |
 | HTML / Jinja templates | `content`, `row` | `{% block content %}` … `{% endblock %}`, `{% macro row %}` … in `.html`, `.j2`, `.jinja` |

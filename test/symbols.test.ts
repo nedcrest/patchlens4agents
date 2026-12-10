@@ -341,3 +341,65 @@ test("brace languages: an apostrophe in JSX text, braces inside strings and raw 
   assert.equal(at(findSymbol(kt, "kotlin", "A.t")), "5-5");
   assert.equal(at(findSymbol(kt, "kotlin", "after")), "7-7");
 });
+
+const RS = `use std::fmt;
+
+/* outer /* nested { */ still comment } */
+#[derive(Debug, Clone)]
+pub struct Clip<'a> {
+    name: &'a str,
+}
+
+impl<'a> Clip<'a> {
+    pub fn new(name: &'a str) -> Self {
+        let brace = '{';
+        let raw = r#"not { a "brace" }"#;
+        Self { name }
+    }
+
+    fn label(&self) -> String {
+        format!("{}", self.name)
+    }
+}
+
+impl fmt::Display for Clip<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "}}")
+    }
+}
+
+pub mod audio {
+    pub fn duck(level: f32) -> f32 {
+        level * 0.5
+    }
+}
+
+const MAX: usize = 8;
+
+macro_rules! clamp {
+    ($x:expr) => { $x.min(1.0) };
+}
+
+fn new() {}
+`;
+
+test("rust: lifetimes, char and raw strings, nested comments, impl blocks, mods, macros", () => {
+  assert.equal(langOf("crates/core/src/clip.rs"), "rust");
+  assert.equal(at(findSymbol(RS, "rust", "Clip")), "4-7");
+  assert.equal(at(findSymbol(RS, "rust", "Clip.new")), "10-14");
+  assert.equal(at(findSymbol(RS, "rust", "Clip.label")), "16-18");
+  assert.equal(at(findSymbol(RS, "rust", "Clip.fmt")), "22-24");     // in the Display impl
+  assert.equal(at(findSymbol(RS, "rust", "audio.duck")), "28-30");
+  assert.equal(at(findSymbol(RS, "rust", "MAX")), "33-33");
+  assert.equal(at(findSymbol(RS, "rust", "clamp")), "35-37");
+  assert.equal(at(findSymbol(RS, "rust", "new")), "39-39");           // top level, not Clip::new
+  assert.deepEqual(shape(outline(RS, "rust")), [
+    "class Clip 4-7",
+    "class Clip 9-19", "  method new 10-14", "  method label 16-18",
+    "class Clip 21-25", "  method fmt 22-24",
+    "block audio 27-31", "  function duck 28-30",
+    "constant MAX 33-33",
+    "block clamp 35-37",
+    "function new 39-39",
+  ]);
+});
