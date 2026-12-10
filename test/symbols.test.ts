@@ -331,3 +331,13 @@ test("kotlin: a quoted label is a DSL block, not a declaration of the same name"
   assert.equal(at(findSymbol(kt, "kotlin", '"weekly"."orders"')), "6-8");
   assert.equal(at(findSymbol(kt, "kotlin", "orders")), "1-1");
 });
+
+test("brace languages: an apostrophe in JSX text, braces inside strings and raw strings", () => {
+  const tsx = "function Hello() {\n  return <p>Don't panic</p>;\n}\n\nfunction Bye() {\n  return 1;\n}\n";
+  assert.equal(at(findSymbol(tsx, "brace", "Hello")), "1-3");
+  assert.equal(at(findSymbol(tsx, "brace", "Bye")), "5-7");
+  const kt = 'class A {\n  val q = """\n    { not } a { brace\n  """\n  fun t() = "${x} }"\n}\nfun after() {}\n';
+  assert.equal(at(findSymbol(kt, "kotlin", "A")), "1-6");
+  assert.equal(at(findSymbol(kt, "kotlin", "A.t")), "5-5");
+  assert.equal(at(findSymbol(kt, "kotlin", "after")), "7-7");
+});

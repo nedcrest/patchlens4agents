@@ -208,7 +208,7 @@ const findBrace: Finder = (lines, name, within, _indent, quoted): Hit | undefine
       if (!m) continue;
       let start = i;
       while (start > within.start && /^\s*@/.test(lines[start - 1])) start--;
-      const end = braceEnd(lines, i, m.index + m[0].length - (line[m.index + m[0].length - 1] === "{" ? 1 : 0), within.end);
+      const end = braceEnd(masked(lines, "c"), i, m.index + m[0].length - (line[m.index + m[0].length - 1] === "{" ? 1 : 0), within.end);
       return { start, end, indent: indentOf(lines[i]), decl: i };
     }
   }
@@ -220,50 +220,6 @@ function stripLineComment(line: string): string {
   return i >= 0 && !/["'][^"']*\/\/[^"']*["']/.test(line) ? line.slice(0, i) : line;
 }
 
-/**
- * Where the declaration that starts at (`line`, `col`) ends.
- * A body in braces ends at its matching brace. Without braces — `val x = 1`,
- * `fun f() = g()`, `class A(val b: Int)` — it ends at the first line where the
- * brackets are balanced and the next line does not continue the expression.
- */
-function braceEnd(lines: string[], line: number, col: number, limit: number): number {
-  let paren = 0, brace = 0, inBody = false;
-  let q = "", block = false;
-  for (let i = line; i <= limit; i++) {
-    const s = lines[i];
-    for (let j = i === line ? col : 0; j < s.length; j++) {
-      const c = s[j], c2 = s.slice(j, j + 2), c3 = s.slice(j, j + 3);
-      if (block) { if (c2 === "*/") { block = false; j++; } continue; }
-      if (q) {
-        if (q === '"""') { if (c3 === '"""') { q = ""; j += 2; } continue; }
-        if (c === "\\") { j++; continue; }
-        if (c === q) q = "";
-        continue;
-      }
-      if (c2 === "//") break;
-      if (c2 === "/*") { block = true; j++; continue; }
-      if (c3 === '"""') { q = '"""'; j += 2; continue; }
-      if (c === '"' || c === "'" || c === "`") { q = c; continue; }
-      if (c === "(" || c === "[") paren++;
-      else if (c === ")" || c === "]") paren--;
-      else if (c === "{") {
-        if (paren === 0 && !inBody) inBody = true;
-        brace++;
-      } else if (c === "}") {
-        brace--;
-        if (inBody && brace === 0) return i;
-      }
-    }
-    if (!inBody && paren <= 0 && brace <= 0 && !q && !block) {
-      // `fun f() =`, `val x = a +`, `foo(a,` — the expression goes on below.
-      if (/(=|->|[+\-*/,]|&&|\|\||\?:)\s*$/.test(stripLineComment(s))) continue;
-      const next = nextCode(lines, i + 1, limit);
-      if (next === undefined || !/^\s*(\{|\.|\?\.|:|=|->|\+|-|\*|\/|&&|\|\||\?:|where\b|extends\b|implements\b|throws\b)/.test(lines[next])) return i;
-    }
-  }
-  return limit;
-}
-
 function nextCode(lines: string[], from: number, limit: number): number | undefined {
   for (let i = from; i <= limit; i++) if (!blank(lines[i])) return i;
   return undefined;
@@ -271,39 +227,9 @@ function nextCode(lines: string[], from: number, limit: number): number | undefi
 
 // ─────────────────────────────── SQL / Jinja ───────────────────────────────
 
-/**
- * The lines with SQL and Jinja comments blanked out (`--`, slash-star blocks,
- * `{# #}`), columns kept, so a CTE name inside a comment is not a CTE and a
- * parenthesis inside one does not count. Strings are respected, with `\'`
- * escapes and doubled `''`.
- */
-function maskSql(lines: string[]): string[] {
-  let block = "";   // "*/" or "#}" while inside a multi-line comment
-  return lines.map((s) => {
-    const out = s.split("");
-    let q = "";
-    for (let j = 0; j < s.length; j++) {
-      const c = s[j], c2 = s.slice(j, j + 2);
-      if (block) {
-        if (c2 === block) { out[j] = out[j + 1] = " "; j++; block = ""; } else out[j] = " ";
-        continue;
-      }
-      if (q) {
-        if (c === "\\") j++;
-        else if (c === q) q = "";
-        continue;
-      }
-      if (c2 === "--") { for (let k = j; k < s.length; k++) out[k] = " "; break; }
-      if (c2 === "/*" || c2 === "{#") { block = c2 === "/*" ? "*/" : "#}"; out[j] = out[j + 1] = " "; j++; continue; }
-      if (c === "'" || c === '"') q = c;
-    }
-    return out.join("");
-  });
-}
-
 /** A CTE (`name as (`) or a Jinja block (`{% macro name(` … `{% endmacro %}`). */
 function findSql(raw: string[], name: string, within: Block): Block | undefined {
-  const lines = maskSql(raw);
+  const lines = masked(raw, "sql");
   const n = esc(name);
   const tag = new RegExp(`\\{%-?\\s*(macro|test|materialization|snapshot|docs|block|call)\\s+${n}\\b`, "i");
   for (let i = within.start; i <= within.end; i++) {
@@ -335,18 +261,107 @@ function findSql(raw: string[], name: string, within: Block): Block | undefined 
   return undefined;
 }
 
-/** The line where the first `(` at or after (`line`, `col`) closes. Expects
- *  lines with comments already blanked (maskSql). */
-function parenEnd(lines: string[], line: number, col: number, limit: number): number {
-  let depth = 0, opened = false, q = "";
+// ─────────────────────────── masking: one scanner per family ───────────────────────────
+
+/** Brace languages (Kotlin, TS, Java…) and SQL/Jinja. Python has its own
+ *  scanner (`scanPython`), because indentation needs to know about strings. */
+type Family = "c" | "sql";
+
+const maskCache = new WeakMap<string[], Partial<Record<Family, string[]>>>();
+
+/**
+ * The lines with comments blanked and strings filled with "_", columns kept,
+ * so brackets can be counted on what is left. One scanner per family, so the rules for
+ * escapes, multi-line strings and comments are written once:
+ * - c:   `//`, slash-star blocks, "…", '…', `…` (may span lines), """…""" (Kotlin);
+ *        a `'` not closed on its line is an apostrophe in text (JSX: Don't), not a quote.
+ * - sql: `--`, slash-star blocks, `{# #}`, '…' and "…" with `\` escapes.
+ */
+function masked(lines: string[], family: Family): string[] {
+  let cached = maskCache.get(lines);
+  if (!cached) maskCache.set(lines, (cached = {}));
+  return (cached[family] ??= maskCode(lines, family));
+}
+
+function maskCode(lines: string[], family: Family): string[] {
+  let block = "";   // closing token of an open comment: "*/" or "#}"
+  let multi = "";   // an open multi-line string: '"""' or "`"
+  return lines.map((s) => {
+    const out = s.split("");
+    // Comments become spaces; strings become "_", so a line ending in a string
+    // still ends in *something* (`fun t() = "x"` is not `fun t() =`).
+    const blank = (from: number, to: number) => { for (let k = from; k < to && k < s.length; k++) out[k] = " "; };
+    const fill = (from: number, to: number) => { for (let k = from; k < to && k < s.length; k++) out[k] = "_"; };
+    let q = "", qStart = -1;
+    for (let j = 0; j < s.length; j++) {
+      const c = s[j], c2 = s.slice(j, j + 2), c3 = s.slice(j, j + 3);
+      if (block) {
+        if (c2 === block) { blank(j, j + 2); j++; block = ""; } else blank(j, j + 1);
+        continue;
+      }
+      if (multi) {
+        if (c === "\\" && multi === "`") { fill(j, j + 2); j++; continue; }
+        if (s.startsWith(multi, j)) { fill(j, j + multi.length); j += multi.length - 1; multi = ""; } else fill(j, j + 1);
+        continue;
+      }
+      if (q) {
+        if (c === "\\") { fill(j, j + 2); j++; continue; }
+        fill(j, j + 1);
+        if (c === q) q = "";
+        continue;
+      }
+      if (c2 === (family === "c" ? "//" : "--")) { blank(j, s.length); break; }
+      if (c2 === "/*" || (family === "sql" && c2 === "{#")) { block = c2 === "/*" ? "*/" : "#}"; blank(j, j + 2); j++; continue; }
+      if (family === "c" && c3 === '"""') { multi = '"""'; fill(j, j + 3); j += 2; continue; }
+      if (family === "c" && c === "`") { multi = "`"; fill(j, j + 1); continue; }
+      if (c === '"' || c === "'") { q = c; qStart = j; fill(j, j + 1); }
+    }
+    // A brace-language string never spans lines: an unclosed quote was text.
+    if (q && family === "c") for (let k = qStart; k < s.length; k++) out[k] = s[k];
+    return out.join("");
+  });
+}
+
+/**
+ * Where the declaration that starts at (`line`, `col`) ends, on masked lines.
+ * A body in braces ends at its matching brace. Without braces — `val x = 1`,
+ * `fun f() = g()`, `class A(val b: Int)` — it ends at the first line where the
+ * brackets are balanced and the next line does not continue the expression.
+ */
+function braceEnd(code: string[], line: number, col: number, limit: number): number {
+  let paren = 0, brace = 0, inBody = false;
   for (let i = line; i <= limit; i++) {
-    const s = lines[i];
+    const s = code[i];
     for (let j = i === line ? col : 0; j < s.length; j++) {
       const c = s[j];
-      if (q) { if (c === "\\") j++; else if (c === q) q = ""; continue; }
-      if (c === "'" || c === '"') { q = c; continue; }
-      if (c === "(") { depth++; opened = true; }
-      else if (c === ")") { depth--; if (opened && depth === 0) return i; }
+      if (c === "(" || c === "[") paren++;
+      else if (c === ")" || c === "]") paren--;
+      else if (c === "{") {
+        if (paren === 0 && !inBody) inBody = true;
+        brace++;
+      } else if (c === "}") {
+        brace--;
+        if (inBody && brace === 0) return i;
+      }
+    }
+    if (!inBody && paren <= 0 && brace <= 0) {
+      // `fun f() =`, `val x = a +`, `foo(a,` — the expression goes on below.
+      if (/(=|->|[+\-*/,]|&&|\|\||\?:)\s*$/.test(s)) continue;
+      const next = nextCode(code, i + 1, limit);
+      if (next === undefined || !/^\s*(\{|\.|\?\.|:|=|->|\+|-|\*|\/|&&|\|\||\?:|where\b|extends\b|implements\b|throws\b)/.test(code[next])) return i;
+    }
+  }
+  return limit;
+}
+
+/** The line where the first `(` at or after (`line`, `col`) closes, on masked lines. */
+function parenEnd(code: string[], line: number, col: number, limit: number): number {
+  let depth = 0, opened = false;
+  for (let i = line; i <= limit; i++) {
+    const s = code[i];
+    for (let j = i === line ? col : 0; j < s.length; j++) {
+      if (s[j] === "(") { depth++; opened = true; }
+      else if (s[j] === ")") { depth--; if (opened && depth === 0) return i; }
     }
   }
   return limit;
@@ -445,7 +460,7 @@ function outlineBrace(lines: string[]): OutlineNode[] {
     const line = stripLineComment(lines[i]);
     const m = re.exec(line);
     if (!m || /^\s*(\*|\/\/)/.test(lines[i])) continue;
-    const end = braceEnd(lines, i, m.index + m[0].length, lines.length - 1);
+    const end = braceEnd(masked(lines, "c"), i, m.index + m[0].length, lines.length - 1);
     const kind = m[1] === "fun" || m[1] === "function" ? "function" : "class";
     found.push({ name: m[2], kind, start: i, end, children: [] });
   }
@@ -455,7 +470,7 @@ function outlineBrace(lines: string[]): OutlineNode[] {
 }
 
 function outlineSql(raw: string[]): OutlineNode[] {
-  const lines = maskSql(raw);
+  const lines = masked(raw, "sql");
   const out: OutlineNode[] = [];
   const tag = /\{%-?\s*(macro|test|materialization|snapshot|docs|call|block)\s+(\w+)/i;
   const cte = /(?:^|[\s,(])(\w+)\s+as\s*\(/i;
