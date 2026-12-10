@@ -517,18 +517,19 @@ async function waitCmd(args: Args): Promise<number> {
 }
 
 function wokeApproved(kind: Stage): number {
-  console.log(`approved ${kind} — check it with: patchlens approved ${kind}`);
+  console.log(`APPROVED ${kind} — a wake-up, not a licence: now run \`patchlens approved ${kind}\` on its own and act only if it exits 0`);
   return 0;
 }
 
 function wokeComment(fresh: Input[]): number {
-  for (const x of fresh) console.log(`comment ${x.id} (${x.where}): ${x.text}`);
-  console.log("a comment, not an approval — read and answer: patchlens inputs");
+  console.log("COMMENT — NOT AN APPROVAL. Do not commit, push or open a PR on this.");
+  for (const x of fresh) console.log(`  ${x.id} (${x.where}): ${x.text}`);
+  console.log("Read and answer: patchlens inputs; then wait again.");
   return 4;
 }
 
 function wokeTimeout(kind: Stage, timeout: unknown): number {
-  console.log(`still waiting for "${kind}" after ${typeof timeout === "string" ? timeout : "30m"} — tell him which stage waits, and stop`);
+  console.log(`TIMEOUT — still no approval of "${kind}" after ${typeof timeout === "string" ? timeout : "30m"}. Tell him which stage waits, and stop.`);
   return 3;
 }
 

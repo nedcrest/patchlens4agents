@@ -22,8 +22,12 @@ description: Draw a lens of a task — the map of the code it touches (files, cl
   and act only if *it* exits 0 — never pipe it (`… | head && git commit`): the
   pipe's status is the last command's, and a refusal slips through. (Done once,
   2026-12-10; the commit was undone.)
-- **When `patchlens wait` wakes you, read what it printed first.** Exit 4 is
-  his comment, not an approval.
+- **Woken by `patchlens wait`: read its output before anything else.** Its
+  first word decides — `APPROVED` (check it, see below), `COMMENT — NOT AN
+  APPROVAL`, `TIMEOUT`. The very next command is the matching one from "When
+  `wait` wakes you" — nothing in between.
+- **Never chain `wait` and an action** (`patchlens wait … && git commit`): its
+  exit 0 is an alarm clock, not the check.
 
 A lens is `.analysis/<TASK-ID>-<slug>/lens/analysis.yaml`, beside the
 repositories. The PatchLens extension draws it in a VS Code tab: the extract on
@@ -164,12 +168,25 @@ you act**. Details and edge cases: `references/timeline.md`.
 
 **At every stop, wait — do not poll.** Run `patchlens wait --for
 commit|push|pr` **in the background** (in Claude Code: a background shell
-command; you are woken when it ends). It blocks, at no cost, until he acts:
-exit 0 — he approved: run `patchlens approved …` and go on; exit 4 — a new
-comment: `patchlens inputs`, answer, then wait again; exit 3 — timed out
-(30 min): tell him which stage waits, and stop. Waking up is not an approval.
+command; you are woken when it ends). It blocks, at no cost, until he acts.
 If you cannot run a command in the background, do not wait in the
 foreground — stop and tell him which stage waits.
+
+**When `wait` wakes you** — exactly this, in this order:
+
+```bash
+# 1. Read what woke you. The first word decides.
+cat <wait's output>        # APPROVED … | COMMENT — NOT AN APPROVAL … | TIMEOUT …
+
+# 2a. APPROVED — the check, on its own; act only on its exit code 0:
+patchlens approved commit; echo "exit $?"     # (or push / pr)
+#     exit 0 → commit / push / draft PR.  exit 1 → stop: stale or not approved.
+
+# 2b. COMMENT — read, act or answer, then wait again; no commit, push or PR:
+patchlens inputs
+
+# 2c. TIMEOUT — tell him which stage waits ("Pre-commit" / "Before push" / "PR"); stop.
+```
 
 Once per repository: `patchlens hooks install` — reminders, never blocking.
 The lens is found from the branch name (`SHOP-1234-…`), else `git config

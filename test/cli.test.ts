@@ -227,7 +227,8 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
     JSON.stringify({ id: "c1", at: "t", phase: "precommit", target: "x", where: "x.py › f", text: "why two?", status: "open" }) + "\n"), 1200);
   const r1 = await w1;
   assert.equal(r1.code, 4, r1.out);
-  assert.match(r1.out, /comment c1 .*why two\?/);
+  assert.match(r1.out, /^COMMENT — NOT AN APPROVAL/m);
+  assert.match(r1.out, /c1 .*why two\?/);
 
   // His approval while waiting: exit 0.
   const w2 = waitFor("--timeout", "20s");
@@ -236,12 +237,12 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
     JSON.stringify({ kind: "commit", at: "t", heads: { "": headSha }, commits: [], index: { "": tree } }) + "\n"), 1200);
   const r2 = await w2;
   assert.equal(r2.code, 0, r2.out);
-  assert.match(r2.out, /approved commit/);
+  assert.match(r2.out, /^APPROVED commit — a wake-up, not a licence/m);
 
   // Something else staged: the approval is stale, so it waits — and times out.
   writeFileSync(path.join(base, "x.py"), "def f():\n    return 3\n");
   g("add", "x.py");
   const r3 = await waitFor("--timeout", "2s");
   assert.equal(r3.code, 3, r3.out);
-  assert.match(r3.out, /still waiting/);
+  assert.match(r3.out, /^TIMEOUT/m);
 });
