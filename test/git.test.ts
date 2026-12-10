@@ -78,3 +78,15 @@ test("a lens's commits: by since, or by a branch named after the task — never 
   assert.deepEqual((await lensCommits(r.dir, "OMX-37", undefined)).map((c) => c.subject), ["on the task branch"]);
   assert.deepEqual(await lensCommits(r.dir, "SHOP-1", undefined), []);                  // another task's lens
 });
+
+test("a fresh task branch with no commits yet has no task commits", async () => {
+  const r = repo();
+  writeFileSync(path.join(r.dir, "a.py"), "x = 1\n");
+  r.commit("base on main");
+  r.g("checkout", "-qb", "SBX-1-fresh");
+  const { lensCommits } = await import("../src/git");
+  assert.deepEqual(await lensCommits(r.dir, "SBX-1", undefined), []);
+  writeFileSync(path.join(r.dir, "a.py"), "x = 2\n");
+  r.commit("first on the task");
+  assert.deepEqual((await lensCommits(r.dir, "SBX-1", undefined)).map((c) => c.subject), ["first on the task"]);
+});

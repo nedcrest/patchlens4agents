@@ -271,8 +271,12 @@ async function commits(args: Args): Promise<number> {
   for (const r of await reposOf(loaded.base, loaded.lens.repos)) {
     const list = await lensCommits(r.dir, loaded.lens.task, loaded.lens.since.get(r.name));
     console.log(dim(`${r.name || path.basename(r.dir)} · ${list.length} commit${list.length === 1 ? "" : "s"}`));
-    if (!list.length && !loaded.lens.since.get(r.name)) {
-      console.log(dim(`  (this branch is not named after ${loaded.lens.task ?? "the task"} and the lens has no git: [{since}] — so no commits are the task's)`));
+    if (!list.length) {
+      const branch = await currentBranch(r.dir);
+      const named = !!branch && taskOfBranch(branch) === loaded.lens.task;
+      console.log(dim(named || loaded.lens.since.get(r.name)
+        ? "  (no commits on the task yet)"
+        : `  (this branch is not named after ${loaded.lens.task ?? "the task"} and the lens has no git: [{since}] — so no commits are the task's)`));
     }
     for (const c of list) {
       const n = bySha(c.sha);

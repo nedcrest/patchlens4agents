@@ -48,11 +48,14 @@ export async function taskCommits(repo: string, since?: string): Promise<CommitI
   if (!from) {
     if (upstream) from = (await gitOk(repo, ["merge-base", "HEAD", upstream]))?.trim();
     else {
-      const main = ["origin/HEAD", "main", "master"];
-      for (const m of main) {
+      // Where this branch left the default branch. On the default branch
+      // itself that is HEAD, and the range is empty — never "all history"
+      // (a fresh task branch listed main's commit as the task's, sandbox).
+      const current = await currentBranch(repo);
+      for (const m of ["origin/HEAD", "main", "master"]) {
+        if (m === current) continue;
         const base = (await gitOk(repo, ["merge-base", "HEAD", m]))?.trim();
-        const head = (await gitOk(repo, ["rev-parse", "HEAD"]))?.trim();
-        if (base && base !== head) { from = base; break; }
+        if (base) { from = base; break; }
       }
     }
   }
