@@ -259,3 +259,44 @@ test("templates: Jinja blocks and macros in HTML; toml tables stop before the ne
   const toml = "[a]\nx = 1\n\n# ─── b ───\n[b]\ny = 2\n";
   assert.equal(at(findSymbol(toml, "toml", "a")), "1-2");
 });
+
+test("python audit: strings inside brackets, bare annotations, unicode, shallowest match, @overload", () => {
+  const src = [
+    "QUERY = dedent(\"\"\"",          // 1
+    "select 1",                       // 2
+    "\"\"\")",                        // 3
+    "",                               // 4
+    "class Repo:",                    // 5
+    "    name: str",                  // 6
+    "    def load(self, cur):",       // 7
+    "        cur.execute(\"\"\"",     // 8
+    "select *",                       // 9
+    "\"\"\")",                        // 10
+    "        return cur",             // 11
+    "    def run(self):",             // 12
+    "        pass",                   // 13
+    "",                               // 14
+    "def run():",                     // 15
+    "    return 1",                   // 16
+    "",                               // 17
+    "@overload",                      // 18
+    "def get(x: int) -> int: ...",    // 19
+    "@overload",                      // 20
+    "def get(x: str) -> str: ...",    // 21
+    "def get(x):",                    // 22
+    "    return x",                   // 23
+    "",                               // 24
+    "def ф():",                       // 25
+    "    pass",                       // 26
+  ].join("\n");
+  assert.equal(at(findSymbol(src, "python", "QUERY")), "1-3");
+  assert.equal(at(findSymbol(src, "python", "Repo")), "5-13");
+  assert.equal(at(findSymbol(src, "python", "Repo.load")), "7-11");
+  assert.equal(at(findSymbol(src, "python", "Repo.name")), "6-6");
+  assert.equal(at(findSymbol(src, "python", "run")), "15-16");
+  assert.equal(at(findSymbol(src, "python", "Repo.run")), "12-13");
+  assert.equal(at(findSymbol(src, "python", "get")), "22-23");
+  assert.equal(at(findSymbol(src, "python", "ф")), "25-26");
+  assert.deepEqual(shape(outline(src, "python")).filter((l) => !l.startsWith("  ")),
+    ["constant QUERY 1-3", "class Repo 5-13", "function run 15-16", "function get 18-19", "function get 20-21", "function get 22-23", "function ф 25-26"]);
+});

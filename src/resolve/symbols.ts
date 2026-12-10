@@ -89,66 +89,97 @@ const blank = (line: string) => /^\s*$/.test(line);
 
 // ─────────────────────────────── Python ───────────────────────────────
 
+/** Unicode-aware "the name ends here": `\b` is ASCII-only in JS. */
+const ID_END = "(?![\\p{L}\\p{N}_])";
+
 const findPython: Finder = (lines, name, within, parentIndent): Hit | undefined => {
-  const def = new RegExp(`^(\\s*)(?:async\\s+)?(?:def|class)\\s+${esc(name)}\\b`);
-  const assign = new RegExp(`^(\\s*)${esc(name)}\\s*(?::[^=]+)?=(?!=)`);
+  const n = esc(name);
+  const def = new RegExp(`^(\\s*)(?:async\\s+)?(?:def|class)\\s+${n}${ID_END}`, "u");
+  // `x = 1`, `x: int = 1`, and a bare annotation `name: str` (pydantic, dataclasses).
+  const assign = new RegExp(`^(\\s*)${n}\\s*(?::[^=]*)?(?:=(?!=)|$)`, "u");
   for (const re of [def, assign]) {
+    // Every match, then the shallowest: a top-level `def run` beats a method
+    // `run` above it, as the language server would have it.
+    const hits: { line: number; indent: number }[] = [];
     for (let i = within.start; i <= within.end; i++) {
       const m = re.exec(lines[i]);
       if (!m) continue;
       const indent = indentOf(m[1]);
-      if (indent <= parentIndent) continue;
-      let start = i;
-      while (start > within.start && /^\s*@/.test(lines[start - 1]) && indentOf(lines[start - 1]) === indent) start--;
-      return { start, end: pythonEnd(lines, i, indent, within.end), indent, decl: i };
+      if (indent > parentIndent) hits.push({ line: i, indent });
     }
+    if (!hits.length) continue;
+    const top = Math.min(...hits.map((h) => h.indent));
+    const level = hits.filter((h) => h.indent === top);
+    // `@overload` stubs come first in the file; the implementation is the one meant.
+    const pick = level.find((h) => !decorators(lines, h.line, h.indent, within.start).some((d) => /^\s*@(typing\.)?overload\b/.test(d))) ?? level[0];
+    let start = pick.line;
+    while (start > within.start && /^\s*@/.test(lines[start - 1]) && indentOf(lines[start - 1]) === pick.indent) start--;
+    return { start, end: pythonEnd(lines, pick.line, pick.indent, within.end), indent: pick.indent, decl: pick.line };
   }
   return undefined;
 };
 
-/** Last line of the block opened at `decl`: everything indented deeper,
- *  plus the lines of a signature or value that spans several lines. */
+function decorators(lines: string[], decl: number, indent: number, floor: number): string[] {
+  const out: string[] = [];
+  for (let i = decl - 1; i >= floor && /^\s*@/.test(lines[i]) && indentOf(lines[i]) === indent; i--) out.push(lines[i]);
+  return out;
+}
+
+/** Where a Python scan stands after a line: an open triple quote, and the bracket depth. */
+interface PyState { triple: string; depth: number }
+
+const TRIPLE_D = '"""';
+const TRIPLE_S = "'''";
+
+/**
+ * Carry the state across one line: triple-quoted strings (which span lines and
+ * make indentation meaningless), one-line strings, comments, and brackets —
+ * together, so `cur.execute("""` … `""")` closes its bracket on the line that
+ * closes the string.
+ */
+function scanPython(line: string, st: PyState): PyState {
+  let { triple, depth } = st;
+  let q = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (triple) {
+      if (c === "\\") { i++; continue; }
+      if (line.startsWith(triple, i)) { triple = ""; i += 2; }
+      continue;
+    }
+    if (q) {
+      if (c === "\\") i++;
+      else if (c === q) q = "";
+      continue;
+    }
+    if (c === "#") break;
+    if (line.startsWith(TRIPLE_D, i) || line.startsWith(TRIPLE_S, i)) { triple = line.slice(i, i + 3); i += 2; continue; }
+    if (c === '"' || c === "'") q = c;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth = Math.max(0, depth - 1);
+  }
+  return { triple, depth };
+}
+
+/** Last line of the block opened at `decl`: everything indented deeper, plus
+ *  the lines of a signature, value or string that spans several lines. */
 function pythonEnd(lines: string[], decl: number, indent: number, limit: number): number {
   let end = decl;
-  let depth = bracketDelta(lines[decl]);
-  // Inside a triple-quoted string, indentation means nothing: SQL in a
-  // `SCHEMA = """` constant starts at column 0 and still belongs to it.
-  let triple = tripleAfter(lines[decl], "");
+  let st = scanPython(lines[decl], { triple: "", depth: 0 });
   for (let i = decl + 1; i <= limit; i++) {
     const line = lines[i];
-    if (triple) { end = i; triple = tripleAfter(line, triple); continue; }
-    if (depth > 0) { end = i; depth += bracketDelta(line); triple = tripleAfter(line, ""); continue; }
+    if (st.triple || st.depth > 0) { end = i; st = scanPython(line, st); continue; }
     if (blank(line) || /^\s*#/.test(line)) continue;
     if (indentOf(line) <= indent) break;
     end = i;
-    depth += bracketDelta(line);
-    triple = tripleAfter(line, "");
+    st = scanPython(line, st);
   }
   return end;
 }
 
 /** Which triple quote is still open after `line`, given the one open before it. */
 function tripleAfter(line: string, open: string): string {
-  let state = open;
-  for (const m of line.matchAll(/"""|'''/g)) {
-    if (!state) state = m[0];
-    else if (state === m[0]) state = "";
-  }
-  return state;
-}
-
-/** Open minus closed brackets on a line, ignoring strings and comments (roughly). */
-function bracketDelta(line: string): number {
-  let d = 0, q = "";
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (q) { if (c === "\\") i++; else if (c === q) q = ""; continue; }
-    if (c === "#") break;
-    if (c === '"' || c === "'") q = c;
-    else if ("([{".includes(c)) d++;
-    else if (")]}".includes(c)) d--;
-  }
-  return d;
+  return scanPython(line, { triple: open, depth: 0 }).triple;
 }
 
 // ──────────────────────── Kotlin and brace languages ────────────────────────
@@ -334,7 +365,7 @@ function outlinePython(lines: string[]): OutlineNode[] {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (triple) { triple = tripleAfter(line, triple); continue; }
-    const m = /^(\s*)(?:async\s+)?(def|class)\s+(\w+)/.exec(line);
+    const m = /^(\s*)(?:async\s+)?(def|class)\s+([\p{L}_][\p{L}\p{N}_]*)/u.exec(line);
     const c = !m && /^([A-Z][A-Z0-9_]*)\s*(?::[^=]+)?=(?!=)/.exec(line);
     triple = tripleAfter(line, "");
     if (!m && !c) continue;
