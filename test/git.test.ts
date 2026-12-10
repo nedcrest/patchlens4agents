@@ -90,3 +90,20 @@ test("a fresh task branch with no commits yet has no task commits", async () => 
   r.commit("first on the task");
   assert.deepEqual((await lensCommits(r.dir, "SBX-1", undefined)).map((c) => c.subject), ["first on the task"]);
 });
+
+test("after a push the task's commits are still the task's, marked pushed", async () => {
+  const r = repo();
+  writeFileSync(path.join(r.dir, "a.py"), "x = 1\n");
+  r.commit("base on main");
+  const remote = mkdtempSync(path.join(tmpdir(), "patchlens-remote-"));
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  r.g("remote", "add", "origin", remote);
+  r.g("push", "-q", "-u", "origin", "main");
+  r.g("checkout", "-qb", "SBX-2-pushed");
+  writeFileSync(path.join(r.dir, "a.py"), "x = 2\n");
+  r.commit("task work");
+  r.g("push", "-q", "-u", "origin", "SBX-2-pushed");
+  const { lensCommits } = await import("../src/git");
+  const list = await lensCommits(r.dir, "SBX-2", undefined);
+  assert.deepEqual(list.map((c) => [c.subject, c.pushed]), [["task work", true]]);
+});

@@ -46,17 +46,16 @@ export async function taskCommits(repo: string, since?: string): Promise<CommitI
   const upstream = (await gitOk(repo, ["rev-parse", "--abbrev-ref", "@{u}"]))?.trim();
   let from = since;
   if (!from) {
-    if (upstream) from = (await gitOk(repo, ["merge-base", "HEAD", upstream]))?.trim();
-    else {
-      // Where this branch left the default branch. On the default branch
-      // itself that is HEAD, and the range is empty — never "all history"
-      // (a fresh task branch listed main's commit as the task's, sandbox).
-      const current = await currentBranch(repo);
-      for (const m of ["origin/HEAD", "main", "master"]) {
-        if (m === current) continue;
-        const base = (await gitOk(repo, ["merge-base", "HEAD", m]))?.trim();
-        if (base) { from = base; break; }
-      }
+    // Where this branch left the default branch — not its upstream: once a
+    // task branch is pushed, its upstream is its own remote copy, and every
+    // task commit vanished from the list (sandbox, after the first push).
+    // The upstream only says which commits are pushed. On the default branch
+    // itself the range is empty, never "all history".
+    const current = await currentBranch(repo);
+    for (const m of ["origin/HEAD", "origin/main", "origin/master", "main", "master"]) {
+      if (m === current || m === `origin/${current}`) continue;
+      const base = (await gitOk(repo, ["merge-base", "HEAD", m]))?.trim();
+      if (base) { from = base; break; }
     }
   }
   const range = from ? `${from}..HEAD` : "HEAD";
