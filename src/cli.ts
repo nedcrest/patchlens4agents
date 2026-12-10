@@ -21,6 +21,7 @@ import * as path from "node:path";
 import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
+import { judge, readApprovals } from "./approvals";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { commitChanges, commitMessage, currentBranch, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
@@ -43,6 +44,9 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
+  patchlens approved push | pr             whether he approved the push / the PR in the lens, for exactly the
+                                           HEADs there are now (exit 0); a commit after approving makes it stale.
+                                           There is no 'approve' command: only he approves, in the tab
   patchlens hooks install | uninstall      git hooks in this repository that remind (staged changes vs the lens,
                                            commits without a note, whys owed before a push) and never block
 
@@ -60,6 +64,7 @@ async function main(argv: string[]): Promise<number> {
     case "commits": return commits(args);
     case "note-commit": return noteCommit(args);
     case "precommit": return precommit(args);
+    case "approved": return approved(args);
     case "hooks": return hooksCmd(args);
     case "hook": return hook(args);
     case undefined: case "help": case "--help": case "-h":
@@ -360,6 +365,34 @@ async function precommitWhys(dir: string): Promise<CommitNote | undefined> {
   return existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
 }
 
+/** Each repository's HEAD, for the task's repositories under the lens base. */
+async function headsOf(base: string, repos: string[]): Promise<Record<string, string>> {
+  const heads: Record<string, string> = {};
+  for (const r of await reposOf(base, repos)) {
+    const { stdout } = await promisify(execFile)("git", ["-C", r.dir, "rev-parse", "HEAD"]).catch(() => ({ stdout: "" }));
+    if (stdout.trim()) heads[r.name] = stdout.trim();
+  }
+  return heads;
+}
+
+/**
+ * `patchlens approved push|pr`: whether he approved this, for exactly the
+ * HEADs there are now. Exit 0 approved, 1 not (or stale). There is no
+ * `approve` command on purpose: only he approves, in the tab.
+ */
+async function approved(args: Args): Promise<number> {
+  const kind = args._[1];
+  if (kind !== "push" && kind !== "pr") { console.error("usage: patchlens approved push | pr"); return 2; }
+  const dir = await lensDirFor(args);
+  const loaded = dir && await loadLensIn(dir);
+  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  const v = judge(await readApprovals(dir), kind, await headsOf(loaded.base, loaded.lens.repos));
+  console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);
+  if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
+  if (!v.ok) console.log(dim(`  ask him to look at "${kind === "push" ? "Before push" : "PR"}" in the lens and approve — do not ${kind === "push" ? "push" : "open the PR"} before`));
+  return v.ok ? 0 : 1;
+}
+
 // ─────────────────────────────── hooks ───────────────────────────────
 //
 // Git hooks that remind and never block (decided with him, 2026-12-10): every
@@ -441,6 +474,8 @@ async function hook(args: Args): Promise<number> {
         }
       }
       say(owed.length ? `whys owed before this push: ${owed.join(", ")} — the lens shows it under 'Before push'` : "every commit has its why");
+      const v = judge(await readApprovals(dir), "push", await headsOf(loaded.base, loaded.lens.repos));
+      say(v.ok ? `push approved in the lens (${v.why})` : `push not approved in the lens — ${v.why}`);
     }
   } catch { /* a reminder must never break git */ }
   return 0;
