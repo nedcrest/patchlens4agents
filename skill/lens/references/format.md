@@ -39,12 +39,13 @@ Each top-level group gets its own colour; everything inside inherits it.
 | `path` | | File from the folder that holds `.analysis`. |
 | `symbol` | | Dotted name inside the file — see `symbols.md`. |
 | `range` | | `"12-40"` or `{start: 12, end: 40}`, 1-based; only when no symbol fits. |
+| *(neither)* | | `path` with no `symbol` and no `range` is the whole file — fine for a small file or a page template. |
 | `dbt` | | A dbt model / seed / snapshot / macro by name, instead of `path`. |
 | `status` | | `context` (default), `proposed`, `changed`. |
 | `change` | | For `proposed`: `old` (omit for new code), `new`, `why`. |
 | `links` | | `[id]` or `[{to: id, label: feeds}]` — other tiles this leads to. |
 | `tags` | | Short labels: `the assumption`, `duplicate`, `entry point`. |
-| `tiles` | | Children: methods of a class, CTEs of a model. |
+| `tiles` | | Children: methods of a class, CTEs of a model, or the helpers a function calls. |
 | `id` | | Needed only when a link points here. Default: `path#symbol`. |
 
 A tile without `path` / `dbt` is a note (no code), e.g. a proposed new file:

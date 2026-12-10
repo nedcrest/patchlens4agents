@@ -11,6 +11,7 @@ resolves it, the tab will.
 | Kotlin DSL | `"weekly_sales"."orders"` or `weekly_sales.orders` | a block by its label: `report("weekly_sales") { table("orders") { … } }` |
 | SQL | `cleaned` | the CTE `cleaned as ( … )`, by its parentheses |
 | Jinja / dbt macros | `cents` | `{% macro cents(…) %}` … `{% endmacro %}` (also test, snapshot, materialization) |
+| HTML / Jinja templates | `content`, `row` | `{% block content %}` … `{% endblock %}`, `{% macro row %}` … in `.html`, `.j2`, `.jinja` |
 | dbt model | `dbt: stg_orders` (+ `symbol:` a CTE) | the model's file, found by name under the base folder |
 | YAML (dbt schema) | `stg_orders`, `stg_orders.columns.id`, `models` | a `- name:` item or a key, by indentation |
 | TOML / INI | `repos`, `repos.entries`, `storage.data_dir` | a table with its sub-tables; every `[[x]]` block; a key |

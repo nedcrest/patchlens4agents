@@ -28,7 +28,8 @@ Not for a one-file fix or a question answered in a sentence.
    `<TASK-ID>-*` folder wins). New: `patchlens init <TASK-ID> <slug> --title "…"
    --agent "<you>"`. Task id as in `save-context`: the Jira key;
    `<repo>-PR-<N>` for work on someone else's pull request; otherwise ask.
-   `--root <dir>` when the nearest `.analysis` up from the cwd is not the one.
+   `--root <dir>` (on `where` and `init`) when the nearest `.analysis` up from
+   the cwd is not the one.
 2. **Grow it while you read.** The moment a piece of code turns out to matter,
    add its tile (Edit the YAML). Not at the end from memory.
 3. **Group by flow, in explanation order** — the order you would explain it in:
@@ -39,6 +40,8 @@ Not for a one-file fix or a question answered in a sentence.
    read them — a symbol can resolve to the wrong block. Fix warnings unless you
    can say why not.
 5. **Extract last.** Three short paragraphs: the task, what was found, the plan.
+   A read-only lens ("how does X work") has no plan: write what to look at
+   first and the open questions instead, and no proposed tiles.
 6. **Tell him** where it is, how many tiles, and what to open first.
 
 ## The shape
@@ -94,8 +97,10 @@ dbt, Kotlin (DSL blocks), YAML, TOML: `references/symbols.md`. A full real lens:
 - Caption: 1–2 sentences, ≤ 35 words, plain words — **why it matters for this
   task**, not what the code obviously does. "Walks the repo" is useless;
   "Walk #2: the same filters as `_chunk_repo`, so the two can drift" is the tile.
-- A tile with code has a `symbol`. `range` only where no symbol exists; `check`
-  warns about it.
+- A tile with code has a `symbol`. `range` only where no symbol exists (`check`
+  warns only where one could exist). `path` alone means the whole file.
+- Children (`tiles:`) are what a reader opens next: methods of a class, CTEs of
+  a model, or the helpers a function calls.
 - Links only where the flow is not obvious (calls across files, reads, feeds),
   with a label. Ids only on tiles something links to.
 - Proposed tiles: `change.why` always — the sentence a reviewer needs.
