@@ -1,0 +1,127 @@
+{
+  "name": "patchlens4agents",
+  "displayName": "PatchLens for Agents",
+  "description": "A lens on one task: what an agent read, what it proposes, what each commit changed and why \u2014 as tiles that open the code they are about.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/.analysis/*/lens/*.json"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "patchlens",
+          "title": "PatchLens",
+          "icon": "media/tiles.svg"
+        }
+      ]
+    },
+    "views": {
+      "patchlens": [
+        {
+          "id": "patchlens.lenses",
+          "name": "Lenses"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "patchlens.lenses",
+        "contents": "No lenses yet. A lens is written by an agent into `.analysis/<TASK-ID>-<slug>/lens/` next to your repositories."
+      }
+    ],
+    "commands": [
+      {
+        "command": "patchlens.refresh",
+        "title": "Refresh",
+        "category": "PatchLens",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "patchlens.openLens",
+        "title": "Open Lens",
+        "category": "PatchLens"
+      },
+      {
+        "command": "patchlens.openLensFile",
+        "title": "Open Lens JSON",
+        "category": "PatchLens",
+        "icon": "$(json)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "patchlens.refresh",
+          "when": "view == patchlens.lenses",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "patchlens.openLensFile",
+          "when": "view == patchlens.lenses && viewItem == lens",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "patchlens.openLensFile",
+          "when": "false"
+        }
+      ]
+    },
+    "jsonValidation": [
+      {
+        "fileMatch": "**/.analysis/*/lens/*.json",
+        "url": "./schema/lens.schema.json"
+      }
+    ],
+    "configuration": {
+      "title": "PatchLens",
+      "properties": {
+        "patchlens.autoOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open a lens as soon as an agent writes it."
+        },
+        "patchlens.maxSnippetLines": {
+          "type": "number",
+          "default": 200,
+          "description": "Longest code fragment shown inside a tile; the rest is behind 'Open in editor'."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node esbuild.mjs --tests && node --test dist-test/",
+    "package": "npm run typecheck && npm run build && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@shikijs/langs": "^4.6.1",
+    "@shikijs/themes": "^4.6.1",
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^20.19.43",
+    "@types/vscode": "1.95",
+    "@vscode/vsce": "^3.9.2",
+    "diff": "^9.0.0",
+    "esbuild": "^0.28.2",
+    "markdown-it": "^15.0.3",
+    "shiki": "^4.6.1",
+    "typescript": "^5.9.3"
+  }
+}
