@@ -1,0 +1,141 @@
+/* The lens tab. Colours come from the VS Code theme (--vscode-*), so the tab
+   looks like part of the editor in any theme, light or dark. */
+
+:root {
+  --gap: 12px;
+  --radius: 8px;
+  --line: var(--vscode-panel-border, rgba(128, 128, 128, .3));
+  --muted: var(--vscode-descriptionForeground);
+  --card: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  --accent: var(--vscode-focusBorder);
+  --proposed: var(--vscode-gitDecoration-modifiedResourceForeground, #d7ba7d);
+  --changed: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+  --mono: var(--vscode-editor-font-family, ui-monospace, monospace);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 0 20px 60px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editor-background);
+  font: var(--vscode-font-size, 13px)/1.5 var(--vscode-font-family, sans-serif);
+}
+#app { max-width: 1400px; margin: 0 auto; }
+.loading, .pending { color: var(--muted); font-style: italic; }
+.hidden { display: none !important; }
+code { font-family: var(--mono); font-size: .92em; }
+
+/* ─── header ─── */
+.head { position: sticky; top: 0; z-index: 5; padding: 16px 0 10px; background: var(--vscode-editor-background); border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.head-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+h1 { margin: 0; font-size: 1.35em; font-weight: 600; }
+.task { font-family: var(--mono); font-size: .85em; padding: 1px 8px; border-radius: 10px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.meta { color: var(--muted); font-size: .85em; margin-top: 2px; }
+.tools { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+.filter {
+  flex: 0 1 280px; padding: 4px 8px; border-radius: 4px;
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--line));
+}
+.filter:focus { outline: 1px solid var(--accent); }
+
+.btn {
+  font: inherit; font-size: .85em; cursor: pointer; padding: 2px 10px; border-radius: 4px;
+  color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground);
+  border: 1px solid transparent;
+}
+.btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.btn.on { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.btn.quiet { background: transparent; color: var(--muted); border-color: var(--line); }
+
+/* ─── problems, extract ─── */
+.problems { border: 1px solid var(--vscode-editorWarning-foreground); border-radius: var(--radius); padding: 6px 12px; margin-bottom: 14px; }
+.problems summary { cursor: pointer; color: var(--vscode-editorWarning-foreground); }
+.problems ul { margin: 6px 0; padding-left: 18px; font-size: .9em; }
+.warn { color: var(--vscode-editorWarning-foreground); font-size: .9em; }
+.warn.big { font-size: 1.05em; padding: 20px 0; }
+
+.extract {
+  border-left: 3px solid var(--accent); padding: 8px 14px; margin: 0 0 18px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 0 var(--radius) var(--radius) 0;
+}
+.label { font-size: .75em; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 4px; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md a, .summary a { color: var(--vscode-textLink-foreground); }
+
+/* ─── groups (dropdowns) ─── */
+details.group { margin: 0 0 12px; }
+details.group > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  padding: 6px 8px; border-radius: 6px;
+}
+details.group > summary::-webkit-details-marker { display: none; }
+details.group > summary::before { content: "▸"; color: var(--muted); width: 1em; transition: transform .12s; }
+details.group[open] > summary::before { transform: rotate(90deg); }
+details.group > summary:hover { background: var(--vscode-list-hoverBackground); }
+.g-title { font-weight: 600; }
+.depth-0 > summary .g-title { font-size: 1.1em; }
+.count { font-size: .75em; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; }
+.g-summary { color: var(--muted); font-size: .9em; flex-basis: 100%; padding-left: 1.6em; }
+.group-body { padding: 6px 0 0 18px; border-left: 1px dashed var(--line); margin-left: 12px; }
+
+/* ─── tiles ─── */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
+.tile {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 10px 12px; cursor: pointer; min-width: 0;
+  transition: border-color .15s, box-shadow .3s;
+}
+.tile:hover { border-color: var(--accent); }
+.tile.open { grid-column: 1 / -1; cursor: default; border-color: var(--accent); }
+.tile .grid { margin: 12px 0 2px; }
+.tile .tile { background: var(--vscode-editor-background); }
+.tile.st-proposed { border-left: 3px solid var(--proposed); }
+.tile.st-changed { border-left: 3px solid var(--changed); }
+.tile.flash { box-shadow: 0 0 0 3px var(--accent); }
+
+.tile-top { display: flex; align-items: baseline; gap: 8px; }
+.kind {
+  flex: 0 0 auto; font: 600 .7em var(--mono); color: var(--muted); border: 1px solid var(--line);
+  border-radius: 4px; padding: 0 4px; min-width: 2.2em; text-align: center;
+}
+.tile h3 { margin: 0; font-size: 1em; font-weight: 600; overflow-wrap: anywhere; }
+.status { margin-left: auto; font-size: .72em; text-transform: uppercase; letter-spacing: .05em; padding: 0 6px; border-radius: 8px; border: 1px solid currentColor; }
+.status.proposed { color: var(--proposed); }
+.status.changed { color: var(--changed); }
+.where { font: .8em var(--mono); color: var(--muted); margin: 3px 0 0; overflow-wrap: anywhere; }
+.summary { margin: 6px 0 0; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.chip { font-size: .75em; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+.chip.link { cursor: pointer; background: transparent; color: var(--vscode-textLink-foreground); border-color: currentColor; }
+.chip.link:hover { background: var(--vscode-list-hoverBackground); }
+
+.bar { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+
+.details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); cursor: text; }
+
+/* ─── code ─── */
+.code { margin-top: 10px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: text; }
+.code-info { font-size: .75em; color: var(--muted); padding: 3px 10px; border-bottom: 1px solid var(--line); background: var(--vscode-editorGroupHeader-tabsBackground); }
+.code .warn { padding: 4px 10px; }
+.code .pending { padding: 6px 10px; }
+.code-body { overflow-x: auto; max-height: 520px; overflow-y: auto; background: var(--vscode-editor-background); }
+.code-body pre { margin: 0; padding: 8px 0; font: var(--vscode-editor-font-size, 13px)/1.45 var(--mono); }
+.code-body .line { display: inline-block; min-width: 100%; padding-right: 12px; }
+.code-body .line::before {
+  content: attr(data-n); display: inline-block; width: 3.6em; padding-right: 1em; text-align: right;
+  color: var(--vscode-editorLineNumber-foreground); user-select: none;
+}
+.plain { padding: 8px 12px; margin: 0; font-family: var(--mono); }
+.cut { font-size: .8em; color: var(--muted); padding: 4px 10px; border-top: 1px solid var(--line); }
+
+/* ─── proposed change ─── */
+.change { margin-top: 12px; cursor: text; }
+.why { margin: 2px 0 6px; }
+.diff { font: .9em/1.45 var(--mono); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; padding: 6px 0; background: var(--vscode-editor-background); }
+.diff div { white-space: pre; padding: 0 12px 0 0; }
+.diff .sign { display: inline-block; width: 2em; text-align: center; color: var(--muted); user-select: none; }
+.diff .add { background: var(--vscode-diffEditor-insertedLineBackground, rgba(80, 160, 80, .18)); }
+.diff .del { background: var(--vscode-diffEditor-removedLineBackground, rgba(200, 80, 80, .18)); }

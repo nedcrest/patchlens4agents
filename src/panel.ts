@@ -1,0 +1,234 @@
+// One lens, one editor tab.
+//
+// The tab (media/panel.ts) draws the lens; this side reads the file, turns
+// markdown into HTML, and answers the tab's requests: "give me the code of
+// tile X" (found and coloured only when a tile's code is first opened — a big
+// lens should not resolve 300 symbols up front) and "open tile X in the
+// editor" (scrolled, and the segment highlighted until the next click).
+
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import MarkdownIt from "markdown-it";
+import { diffLines } from "diff";
+import * as vscode from "vscode";
+import { parseLens, type Group, type Lens, type Tile } from "./lens";
+import { escapeHtml, highlight } from "./highlight";
+import { locate, type Located } from "./resolve/locate";
+
+const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
+
+/** What the tab draws. Markdown is already HTML; nothing here is code yet. */
+export interface ViewTile {
+  id: string; title: string; summary: string; details?: string;
+  where?: string; status: string; hasCode: boolean;
+  change?: { why?: string; diff: string };
+  links: { to: string; label?: string; title: string }[];
+  tags: string[]; tiles: ViewTile[];
+}
+export interface ViewGroup { id: string; title: string; summary?: string; open: boolean; groups: ViewGroup[]; tiles: ViewTile[] }
+export interface ViewLens {
+  title: string; task?: string; created?: string; agent?: string; repos: string[];
+  extract?: string; groups: ViewGroup[]; problems: string[]; file: string; tileCount: number;
+}
+
+export class LensPanel {
+  private static open = new Map<string, LensPanel>();
+  private lens?: Lens;
+  private highlightDeco = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    backgroundColor: new vscode.ThemeColor("editor.findMatchHighlightBackground"),
+    overviewRulerColor: new vscode.ThemeColor("editorOverviewRuler.findMatchForeground"),
+    overviewRulerLane: vscode.OverviewRulerLane.Center,
+  });
+  private disposables: vscode.Disposable[] = [];
+
+  /** Open (or bring forward) the tab of the lens at `uri`. */
+  static show(ctx: vscode.ExtensionContext, uri: vscode.Uri, base: string, preserveFocus = false): LensPanel {
+    const key = uri.fsPath;
+    const existing = LensPanel.open.get(key);
+    if (existing) {
+      existing.panel.reveal(undefined, preserveFocus);
+      return existing;
+    }
+    const panel = vscode.window.createWebviewPanel("patchlens.lens", "Lens", { viewColumn: vscode.ViewColumn.Active, preserveFocus }, {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [vscode.Uri.joinPath(ctx.extensionUri, "dist"), vscode.Uri.joinPath(ctx.extensionUri, "media")],
+    });
+    panel.iconPath = vscode.Uri.joinPath(ctx.extensionUri, "media", "activity.svg");
+    const p = new LensPanel(ctx, panel, uri, base);
+    LensPanel.open.set(key, p);
+    return p;
+  }
+
+  /** The lens file changed on disk: redraw its tab, if open. */
+  static reloadIfOpen(uri: vscode.Uri): void {
+    void LensPanel.open.get(uri.fsPath)?.load();
+  }
+
+  private constructor(
+    private ctx: vscode.ExtensionContext,
+    private panel: vscode.WebviewPanel,
+    private uri: vscode.Uri,
+    private base: string,
+  ) {
+    panel.webview.html = this.html();
+    this.disposables.push(
+      panel.webview.onDidReceiveMessage((m) => this.onMessage(m)),
+      panel.onDidDispose(() => this.dispose()),
+      vscode.window.onDidChangeTextEditorSelection((e) => {
+        // The highlight stays until the user clicks or types in that editor.
+        if (e.kind === vscode.TextEditorSelectionChangeKind.Mouse || e.kind === vscode.TextEditorSelectionChangeKind.Keyboard) {
+          e.textEditor.setDecorations(this.highlightDeco, []);
+        }
+      }),
+      vscode.window.onDidChangeActiveColorTheme(() => this.post({ type: "recolour" })),
+    );
+  }
+
+  private dispose(): void {
+    LensPanel.open.delete(this.uri.fsPath);
+    this.highlightDeco.dispose();
+    this.disposables.forEach((d) => d.dispose());
+  }
+
+  private post(m: unknown): void {
+    void this.panel.webview.postMessage(m);
+  }
+
+  async load(): Promise<void> {
+    let text: string;
+    try {
+      text = await fs.readFile(this.uri.fsPath, "utf8");
+    } catch (e) {
+      this.post({ type: "error", message: `Cannot read ${this.uri.fsPath}: ${(e as Error).message}` });
+      return;
+    }
+    try {
+      this.lens = parseLens(text);
+    } catch (e) {
+      this.post({ type: "error", message: `${path.basename(this.uri.fsPath)} is not a lens: ${(e as Error).message}` });
+      return;
+    }
+    this.panel.title = this.lens.task ? `${this.lens.task} · lens` : `Lens · ${this.lens.title}`;
+    this.post({ type: "lens", lens: this.view(this.lens) });
+  }
+
+  private view(lens: Lens): ViewLens {
+    const tile = (t: Tile): ViewTile => ({
+      id: t.id,
+      title: t.title,
+      summary: md.renderInline(t.summary),
+      details: t.details ? md.render(t.details) : undefined,
+      where: t.path ? `${t.path}${t.symbol ? " › " + t.symbol : ""}` : t.dbt ? `dbt › ${t.dbt}${t.symbol ? " › " + t.symbol : ""}` : undefined,
+      status: t.status,
+      hasCode: !!(t.path || t.dbt),
+      change: t.change ? { why: t.change.why ? md.renderInline(t.change.why) : undefined, diff: renderDiff(t.change.old ?? "", t.change.new) } : undefined,
+      links: t.links.map((l) => ({ ...l, title: lens.byId.get(l.to)?.title ?? l.to })),
+      tags: t.tags,
+      tiles: t.tiles.map(tile),
+    });
+    const group = (g: Group): ViewGroup => ({
+      id: g.id, title: g.title, summary: g.summary ? md.renderInline(g.summary) : undefined,
+      open: g.open, groups: g.groups.map(group), tiles: g.tiles.map(tile),
+    });
+    return {
+      title: lens.title, task: lens.task, created: lens.created, agent: lens.agent, repos: lens.repos,
+      extract: lens.extract ? md.render(lens.extract) : undefined,
+      groups: lens.groups.map(group), problems: lens.problems,
+      file: this.uri.fsPath, tileCount: lens.byId.size,
+    };
+  }
+
+  private async onMessage(m: { type: string; id?: string; to?: string }): Promise<void> {
+    switch (m.type) {
+      case "ready": return this.load();
+      case "code": return this.sendCode(m.id!);
+      case "open": return this.openInEditor(m.id!);
+      case "raw": {
+        await vscode.window.showTextDocument(this.uri, { viewColumn: vscode.ViewColumn.Beside });
+        return;
+      }
+    }
+  }
+
+  private async resolve(id: string): Promise<{ tile: Tile; at: Located } | { problem: string }> {
+    const tile = this.lens?.byId.get(id);
+    if (!tile) return { problem: `no tile '${id}'` };
+    const at = await locate(tile, this.base);
+    return "doc" in at ? { tile, at } : at;
+  }
+
+  private async sendCode(id: string): Promise<void> {
+    const r = await this.resolve(id);
+    if (!("at" in r)) {
+      this.post({ type: "code", id, problem: r.problem });
+      return;
+    }
+    const { at } = r;
+    const max = vscode.workspace.getConfiguration("patchlens").get<number>("maxSnippetLines", 200);
+    const start = at.block?.start ?? 0;
+    const fullEnd = at.block?.end ?? at.doc.lineCount - 1;
+    const end = Math.min(fullEnd, start + max - 1);
+    const code = at.doc.getText(new vscode.Range(start, 0, end, at.doc.lineAt(end).text.length));
+    const dark = vscode.window.activeColorTheme.kind !== vscode.ColorThemeKind.Light
+      && vscode.window.activeColorTheme.kind !== vscode.ColorThemeKind.HighContrastLight;
+    let html: string;
+    try {
+      html = await highlight(code, at.doc.languageId, dark, start + 1);
+    } catch {
+      html = `<pre class="plain">${escapeHtml(code)}</pre>`;
+    }
+    this.post({
+      type: "code", id, html,
+      lines: at.block ? `${start + 1}–${fullEnd + 1}` : `whole file, ${at.doc.lineCount} lines`,
+      cut: fullEnd > end ? fullEnd - end : 0,
+      via: at.via, problem: at.problem,
+    });
+  }
+
+  private async openInEditor(id: string): Promise<void> {
+    const r = await this.resolve(id);
+    if (!("at" in r)) {
+      void vscode.window.showWarningMessage(`PatchLens: ${r.problem}`);
+      return;
+    }
+    const { at } = r;
+    const editor = await vscode.window.showTextDocument(at.doc, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+    if (!at.block) return;
+    const range = new vscode.Range(at.block.start, 0, at.block.end, at.doc.lineAt(at.block.end).text.length);
+    editor.selection = new vscode.Selection(range.start, range.start);
+    editor.revealRange(range, range.end.line - range.start.line < 40 ? vscode.TextEditorRevealType.InCenter : vscode.TextEditorRevealType.AtTop);
+    editor.setDecorations(this.highlightDeco, [range]);
+    if (at.problem) void vscode.window.showWarningMessage(`PatchLens: ${at.problem}`);
+  }
+
+  private html(): string {
+    const w = this.panel.webview;
+    const js = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, "dist", "panel.js"));
+    const css = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, "media", "panel.css"));
+    const nonce = Array.from({ length: 24 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
+    // Shiki colours tokens with style="" attributes, hence 'unsafe-inline' for
+    // styles. Scripts stay locked to our one file.
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${w.cspSource} https: data:; style-src ${w.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="${css}"></head>
+<body><div id="app"><p class="loading">Reading the lens…</p></div>
+<script nonce="${nonce}" src="${js}"></script></body></html>`;
+  }
+}
+
+/** A proposed change as +/- lines. Plain text on purpose: the point is what
+ *  changes, and colours of syntax would compete with the colours of change. */
+function renderDiff(oldText: string, newText: string): string {
+  const rows: string[] = [];
+  for (const part of diffLines(oldText.replace(/\n?$/, "\n"), newText.replace(/\n?$/, "\n"))) {
+    const cls = part.added ? "add" : part.removed ? "del" : "same";
+    const sign = part.added ? "+" : part.removed ? "−" : " ";
+    for (const line of part.value.replace(/\n$/, "").split("\n")) {
+      rows.push(`<div class="${cls}"><span class="sign">${sign}</span>${escapeHtml(line) || " "}</div>`);
+    }
+  }
+  return `<div class="diff">${rows.join("")}</div>`;
+}

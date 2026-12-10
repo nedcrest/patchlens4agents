@@ -1,7 +1,7 @@
 {
   "name": "patchlens4agents",
   "displayName": "PatchLens for Agents",
-  "description": "A lens on one task: what an agent read, what it proposes, what each commit changed and why \u2014 as tiles that open the code they are about.",
+  "description": "A lens on one task: what an agent read, what it proposes, what each commit changed and why — as tiles that open the code they are about.",
   "version": "0.0.1",
   "publisher": "local",
   "private": true,
@@ -15,7 +15,7 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:**/.analysis/*/lens/*.json"
+    "onStartupFinished"
   ],
   "contributes": {
     "viewsContainers": {
@@ -23,7 +23,7 @@
         {
           "id": "patchlens",
           "title": "PatchLens",
-          "icon": "media/tiles.svg"
+          "icon": "media/activity.svg"
         }
       ]
     },
@@ -32,6 +32,10 @@
         {
           "id": "patchlens.lenses",
           "name": "Lenses"
+        },
+        {
+          "id": "patchlens.settings",
+          "name": "Settings"
         }
       ]
     },
@@ -58,6 +62,27 @@
         "title": "Open Lens JSON",
         "category": "PatchLens",
         "icon": "$(json)"
+      },
+      {
+        "command": "patchlens.addRoot",
+        "title": "Add a Folder to Look for Lenses",
+        "category": "PatchLens"
+      },
+      {
+        "command": "patchlens.toggleAutoOpen",
+        "title": "Toggle Opening New Lenses",
+        "category": "PatchLens"
+      },
+      {
+        "command": "patchlens.openSchema",
+        "title": "Open Lens Schema",
+        "category": "PatchLens"
+      },
+      {
+        "command": "patchlens.openSettings",
+        "title": "Open Settings",
+        "category": "PatchLens",
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -65,6 +90,11 @@
         {
           "command": "patchlens.refresh",
           "when": "view == patchlens.lenses",
+          "group": "navigation"
+        },
+        {
+          "command": "patchlens.openSettings",
+          "when": "view == patchlens.settings",
           "group": "navigation"
         }
       ],
@@ -78,6 +108,10 @@
       "commandPalette": [
         {
           "command": "patchlens.openLensFile",
+          "when": "false"
+        },
+        {
+          "command": "patchlens.openLens",
           "when": "false"
         }
       ]
@@ -100,6 +134,14 @@
           "type": "number",
           "default": 200,
           "description": "Longest code fragment shown inside a tile; the rest is behind 'Open in editor'."
+        },
+        "patchlens.analysisRoots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "More folders to look for lenses in: a .analysis folder, or the folder that holds one. Each workspace folder and its parent are always looked at."
         }
       }
     }
