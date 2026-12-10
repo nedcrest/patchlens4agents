@@ -24,7 +24,7 @@ import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./len
 import { judge, readApprovals, type Verdict } from "./approvals";
 import { readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
-import { commitChanges, commitMessage, currentBranch, headsOf, indexOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
+import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -283,7 +283,10 @@ async function commits(args: Args): Promise<number> {
     if (!list.length) {
       const branch = await currentBranch(r.dir);
       const named = !!branch && taskOfBranch(branch) === loaded.lens.task;
-      console.log(dim(named || loaded.lens.since.get(r.name)
+      const noBase = named && !loaded.lens.since.get(r.name) && !(await defaultBase(r.dir));
+      console.log(dim(noBase
+        ? `  (no default branch found — none of ${DEFAULT_BRANCHES.join(", ")} — so nothing says where the task starts; add git: [{ since: <sha> }] to the lens)`
+        : named || loaded.lens.since.get(r.name)
         ? "  (no commits on the task yet)"
         : `  (this branch is not named after ${loaded.lens.task ?? "the task"} and the lens has no git: [{since}] — so no commits are the task's)`));
     }
@@ -313,7 +316,12 @@ async function noteCommit(args: Args): Promise<number> {
   // A new note starts from the whys written at pre-commit — the commit's and
   // each change's (same path + symbol): he may already have read them there.
   // An existing note keeps its own.
-  const pre = await precommitWhys(dir);
+  // Only into the commit just made, in the repository they were written for:
+  // given an older rev, or another repository, the whys stay where they are.
+  const head = (await promisify(execFile)("git", ["-C", top, "rev-parse", "HEAD"]).catch(() => ({ stdout: "" }))).stdout.trim();
+  const written = await precommitWhys(dir);
+  const pre = written && sha === head && (written.repo ?? "") === repoName ? written : undefined;
+  if (written && !pre) console.log(yellow(`  the pre-commit whys are for the next commit in ${written.repo || "this repository"} — not carried into ${short}; precommit.yaml stays`));
   const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : pre;
   const note = buildNote(sha, repoName, subject, await commitChanges(top, sha), old);
   // The commit's own why starts from what its author told git: the first

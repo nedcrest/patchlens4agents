@@ -43,6 +43,20 @@ export async function currentBranch(repo: string): Promise<string | undefined> {
 
 export interface CommitInfo { sha: string; short: string; date: string; subject: string; pushed: boolean }
 
+export const DEFAULT_BRANCHES = ["origin/HEAD", "origin/main", "origin/master", "origin/develop", "main", "master", "develop"];
+
+/** Where this branch left the default branch; undefined when none is found,
+ *  or when this branch is the default branch itself. */
+export async function defaultBase(repo: string): Promise<string | undefined> {
+  const current = await currentBranch(repo);
+  for (const m of DEFAULT_BRANCHES) {
+    if (m === current || m === `origin/${current}`) continue;
+    const base = (await gitOk(repo, ["merge-base", "HEAD", m]))?.trim();
+    if (base) return base;
+  }
+  return undefined;
+}
+
 /**
  * The task's commits in one repository, oldest first. From `since` (exclusive)
  * when given; otherwise the commits on this branch that its upstream does not
@@ -58,14 +72,12 @@ export async function taskCommits(repo: string, since?: string): Promise<CommitI
     // task commit vanished from the list (sandbox, after the first push).
     // The upstream only says which commits are pushed. On the default branch
     // itself the range is empty, never "all history".
-    const current = await currentBranch(repo);
-    for (const m of ["origin/HEAD", "origin/main", "origin/master", "main", "master"]) {
-      if (m === current || m === `origin/${current}`) continue;
-      const base = (await gitOk(repo, ["merge-base", "HEAD", m]))?.trim();
-      if (base) { from = base; break; }
-    }
+    from = await defaultBase(repo);
+    // No default branch found: no task commits, never all history (a
+    // `develop`-only repository listed every commit it ever had).
+    if (!from) return [];
   }
-  const range = from ? `${from}..HEAD` : "HEAD";
+  const range = `${from}..HEAD`;
   const out = await gitOk(repo, ["log", "--reverse", "--format=%H%x09%h%x09%cs%x09%s", range]);
   if (!out) return [];
   const unpushed = upstream ? new Set((await gitOk(repo, ["rev-list", `${upstream}..HEAD`]))?.split("\n").filter(Boolean)) : undefined;
@@ -98,6 +110,7 @@ export interface FileDiff {
   oldPath?: string;
   newPath?: string;
   hunks: Hunk[];
+  binary?: boolean;
 }
 
 /** `git show -U0` of one commit, parsed: files and their hunks (1-based lines). */
@@ -106,10 +119,21 @@ export function parseDiff(text: string): FileDiff[] {
   let cur: FileDiff | undefined;
   for (const line of text.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      const m = /^diff --git a\/(.*) b\/(.*)$/.exec(line);
-      cur = { status: "modified", oldPath: m?.[1], newPath: m?.[2], hunks: [] };
+      // "a/P b/P": without a rename both halves are the same path, so split it
+      // in the middle — a path containing " b/" fooled a regex. Renames, adds
+      // and deletes are corrected by the lines below.
+      const rest = line.slice("diff --git ".length);
+      const half = (rest.length - 1) / 2;
+      const same = Number.isInteger(half) && rest.slice(0, half).slice(2) === rest.slice(half + 1).slice(2) ? rest.slice(2, half) : undefined;
+      const m = same === undefined ? /^a\/(.*) b\/(.*)$/.exec(rest) : undefined;
+      cur = { status: "modified", oldPath: same ?? m?.[1], newPath: same ?? m?.[2], hunks: [] };
       files.push(cur);
     } else if (!cur) continue;
+    // Only in the header: in a -U0 hunk, a removed line "-- a/x" reads "--- a/x".
+    // Git ends these with a tab when the path has a space.
+    else if (!cur.hunks.length && line.startsWith("--- a/")) cur.oldPath = line.slice(6).replace(/\t$/, "");
+    else if (!cur.hunks.length && line.startsWith("+++ b/")) cur.newPath = line.slice(6).replace(/\t$/, "");
+    else if (line.startsWith("Binary files ")) cur.binary = true;
     else if (line.startsWith("new file mode")) { cur.status = "added"; cur.oldPath = undefined; }
     else if (line.startsWith("deleted file mode")) { cur.status = "deleted"; cur.newPath = undefined; }
     else if (line.startsWith("rename from ")) { cur.status = "renamed"; cur.oldPath = line.slice(12); }
@@ -131,6 +155,8 @@ export interface SymbolChange {
   removed: number;
   /** 1-based lines in the commit's version (or the parent's, when removed). */
   lines?: { start: number; end: number };
+  /** A rename or move: the path it had before. */
+  from?: string;
 }
 
 /** The innermost outline node containing lines [a, b] (1-based), with its dotted name. */
@@ -160,7 +186,9 @@ function names(nodes: OutlineNode[], prefix = "", out = new Set<string>()): Set<
  * parent's outline does not have it, "removed" when the commit's does not.
  */
 export async function commitChanges(repo: string, sha: string): Promise<SymbolChange[]> {
-  const diff = parseDiff(await git(repo, ["show", "--format=", "-U0", "--no-color", "--find-renames", "--no-ext-diff", sha]));
+  // A merge is shown against its first parent — the combined diff (--cc) has
+  // another format, and the note of a merge had no changes at all.
+  const diff = parseDiff(await git(repo, ["show", "--format=", "-U0", "--no-color", "--find-renames", "--no-ext-diff", "--diff-merges=first-parent", sha]));
   const parent = (await gitOk(repo, ["rev-parse", `${sha}^`]))?.trim();
   return changesOf(repo, diff, (p) => `${sha}:${p}`, parent ? (p) => `${parent}:${p}` : undefined);
 }
@@ -180,6 +208,12 @@ async function changesOf(repo: string, diff: FileDiff[], newRef: (p: string) => 
     if (f.status === "added" || f.status === "deleted") {
       const n = f.hunks.reduce((s, h) => s + (f.status === "added" ? h.newLines : h.oldLines), 0);
       out.push({ path: p, kind: f.status === "added" ? "added" : "removed", added: f.status === "added" ? n : 0, removed: f.status === "deleted" ? n : 0 });
+      continue;
+    }
+    // Nothing to place per symbol — a binary file, a pure rename or move, a
+    // mode change: the file itself is the change, so it is not lost.
+    if (f.binary || !f.hunks.length) {
+      out.push({ path: p, kind: "changed", added: 0, removed: 0, ...(f.status === "renamed" && f.oldPath ? { from: f.oldPath } : {}) });
       continue;
     }
     const newText = (await gitOk(repo, ["show", newRef(f.newPath!)])) ?? "";
@@ -212,6 +246,8 @@ async function changesOf(repo: string, diff: FileDiff[], newRef: (p: string) => 
       for (let l = h.newStart; l < h.newStart + h.newLines; l++) count("new", l);
       for (let l = h.oldStart; l < h.oldStart + h.oldLines; l++) count("old", l);
     }
+    // Only blank lines changed: still a change of the file.
+    if (!bySymbol.size) out.push({ path: p, kind: "changed", added: 0, removed: 0 });
     out.push(...bySymbol.values());
   }
   return out;

@@ -107,3 +107,50 @@ test("after a push the task's commits are still the task's, marked pushed", asyn
   const list = await lensCommits(r.dir, "SBX-2", undefined);
   assert.deepEqual(list.map((c) => [c.subject, c.pushed]), [["task work", true]]);
 });
+
+test("file-level changes are not lost: binary, pure rename, ' b/' and non-ASCII paths, blank-line-only, merges", async () => {
+  const { dir, commit, g } = repo();
+  const { mkdirSync } = await import("node:fs");
+  writeFileSync(path.join(dir, "img.bin"), Buffer.from([0, 1, 2, 3]));
+  writeFileSync(path.join(dir, "old.py"), "def f():\n    return 1\n");
+  mkdirSync(path.join(dir, "x b"), { recursive: true });
+  writeFileSync(path.join(dir, "x b/y.py"), "def g():\n    return 1\n");
+  writeFileSync(path.join(dir, "звіт.py"), "def h():\n    return 1\n");
+  writeFileSync(path.join(dir, "blank.py"), "a = 1\n\nb = 2\n");
+  commit("base");
+  writeFileSync(path.join(dir, "img.bin"), Buffer.from([0, 9, 9, 9]));
+  mkdirSync(path.join(dir, "moved"));
+  g("mv", "old.py", "moved/old.py");
+  writeFileSync(path.join(dir, "x b/y.py"), "def g():\n    return 2\n");
+  writeFileSync(path.join(dir, "звіт.py"), "def h():\n    return 2\n");
+  writeFileSync(path.join(dir, "blank.py"), "a = 1\n\n\nb = 2\n");
+  const sha = commit("many");
+  const ch = await commitChanges(dir, sha);
+  const at = (p: string) => ch.filter((c) => c.path === p);
+  assert.equal(at("img.bin").length, 1, JSON.stringify(ch));
+  assert.equal(at("moved/old.py")[0]?.from, "old.py");
+  assert.equal(at("x b/y.py")[0]?.symbol, "g");
+  assert.equal(at("звіт.py")[0]?.symbol, "h");
+  assert.equal(at("blank.py").length, 1);
+  // A merge: its changes against the first parent.
+  g("checkout", "-qb", "side", "HEAD~1");
+  writeFileSync(path.join(dir, "side.py"), "def s():\n    return 1\n");
+  commit("side");
+  g("checkout", "-q", "main");
+  g("merge", "-q", "--no-ff", "-m", "merge side", "side");
+  const merged = await commitChanges(dir, g("rev-parse", "HEAD").trim());
+  assert.ok(merged.some((c) => c.path === "side.py"), JSON.stringify(merged));
+});
+
+test("no default branch found: no task commits, never all history", async () => {
+  const { dir, commit, g } = repo();
+  writeFileSync(path.join(dir, "a.py"), "a = 1\n"); commit("one");
+  g("branch", "-m", "main", "trunk");
+  writeFileSync(path.join(dir, "a.py"), "a = 2\n"); commit("two");
+  g("checkout", "-qb", "T-1-x");
+  assert.deepEqual(await taskCommits(dir), []);
+  // develop counts as a default branch.
+  g("branch", "-m", "trunk", "develop");
+  writeFileSync(path.join(dir, "a.py"), "a = 3\n"); commit("task");
+  assert.deepEqual((await taskCommits(dir)).map((c) => c.subject), ["task"]);
+});

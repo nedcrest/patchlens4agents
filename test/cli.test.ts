@@ -287,3 +287,23 @@ test("the branch name wins over git config patchlens.lens", () => {
   assert.match(r.stdout, /no commits on the task yet/);           // OMX-7's lens, its own branch
   assert.doesNotMatch(r.stdout, /not named after OMX-3/);
 });
+
+test("note-commit carries the pre-commit whys only into the commit just made", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-nc-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n"); g("add", "-A"); g("commit", "-qm", "base");
+  const older = g("rev-parse", "--short", "HEAD").stdout.trim();
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n"); g("add", "-A"); g("commit", "-qm", "two");
+  mkdirSync(path.join(base, ".analysis/T-9-x/lens"), { recursive: true });
+  writeFileSync(path.join(base, ".analysis/T-9-x/lens/analysis.yaml"), head + "      - { title: n, summary: s }\n");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 3\n"); g("add", "-A");
+  const run = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", ".analysis/T-9-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  run("precommit");
+  const pre = path.join(base, ".analysis/T-9-x/lens/precommit.yaml");
+  writeFileSync(pre, readFileSync(pre, "utf8").replace(/why: ""/g, 'why: "MY CAREFUL WHY"'));
+  const r = run("note-commit", older);
+  assert.match(r.stdout, /not carried into/);
+  assert.ok(existsSync(pre));
+  assert.doesNotMatch(readFileSync(path.join(base, `.analysis/T-9-x/lens/commits/${older}.yaml`), "utf8"), /MY CAREFUL WHY/);
+});
