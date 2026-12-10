@@ -206,23 +206,30 @@ const findBrace: Finder = (lines, name, within, _indent, quoted): Hit | undefine
   const n = esc(name);
   // A quoted name is a block label first: `table("orders") {`, not `val orders`.
   const label = new RegExp(`(?:"${n}"|'${n}')[^{}]*\\{`);
+  const quotedLabel = label;
   const tries: RegExp[] = [
     ...(quoted ? [label] : []),
     // A declaration: `class X`, `fun X(`, `fun String.X(`, `val X`, `object X`, `function X(`.
     new RegExp(`\\b(?:class|interface|object|fun|val|var|typealias|function|enum|struct|type|trait|def|func)\\s+(?:<[^>]*>\\s*)?(?:[\\w<>?,. ]+\\.)?${n}\\b`),
     // A method in a class body: `  async login(…) {`, `public void login(…)`.
     new RegExp(`^\\s*(?:(?:public|private|protected|internal|static|async|override|suspend|open|final|abstract)\\s+)*(?:[\\w<>\\[\\],.?]+\\s+)?${n}\\s*\\(`),
-    // A DSL block by its label: `table("orders") {`, `orders {`.
-    new RegExp(`(?:"${n}"|'${n}'|\\b${n}\\b)[^{}]*\\{`),
+    // A DSL block by its quoted label: `table("orders") {` — in the raw line.
+    quotedLabel,
+    // …or by a bare name: `orders {` — in the masked line, so not inside a string.
+    new RegExp(`\\b${n}\\b[^{}]*\\{`),
   ];
+  const code = masked(lines, "c");
   for (const re of tries) {
+    // Labels live in strings: search them on the raw line; declarations on
+    // the masked one, so a declaration inside a string is not one.
+    const isLabel = re === label;
     for (let i = within.start; i <= within.end; i++) {
-      const line = stripLineComment(lines[i]);
+      const line = isLabel ? stripLineComment(lines[i]) : code[i];
       const m = re.exec(line);
       if (!m) continue;
       let start = i;
       while (start > within.start && /^\s*@/.test(lines[start - 1])) start--;
-      const end = braceEnd(masked(lines, "c"), i, m.index + m[0].length - (line[m.index + m[0].length - 1] === "{" ? 1 : 0), within.end);
+      const end = braceEnd(code, i, m.index + m[0].length - (line[m.index + m[0].length - 1] === "{" ? 1 : 0), within.end);
       return { start, end, indent: indentOf(lines[i]), decl: i };
     }
   }
@@ -609,20 +616,48 @@ function outlinePython(lines: string[]): OutlineNode[] {
   return top;
 }
 
+/** Not methods, though they look like `name(…) {` at a class body's level. */
+const NOT_METHOD = new Set(["if", "for", "while", "switch", "catch", "return", "new", "await", "function", "else", "do", "try", "super", "this"]);
+
 function outlineBrace(lines: string[]): OutlineNode[] {
+  // On masked lines: a `function x` inside a string (a test fixture) is not code.
+  const code = masked(lines, "c");
   const re = /\b(?:(?:data|enum|sealed|abstract|open|inner|value|annotation)\s+)*(class|interface|object|fun|function)\s+(?:<[^>]*>\s*)?(?:[\w<>?,. ]+\.)?(\w+)/;
   const found: OutlineNode[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const line = stripLineComment(lines[i]);
-    const m = re.exec(line);
-    if (!m || /^\s*(\*|\/\/)/.test(lines[i])) continue;
-    const end = braceEnd(masked(lines, "c"), i, m.index + m[0].length, lines.length - 1);
+    const m = re.exec(code[i]);
+    if (!m) continue;
+    const end = braceEnd(code, i, m.index + m[0].length, lines.length - 1);
     const kind = m[1] === "fun" || m[1] === "function" ? "function" : "class";
     found.push({ name: m[2], kind, start: i, end, children: [] });
+    // TS / Java / C# methods carry no keyword: `private async load(dir) {` at
+    // the class body's own level.
+    if (kind === "class") found.push(...classMethods(code, i, end));
   }
   return nestByRange(found, (child, parent) => {
     if (child.kind === "function" && parent.kind === "class") child.kind = "method";
   });
+}
+
+function classMethods(code: string[], start: number, end: number): OutlineNode[] {
+  const out: OutlineNode[] = [];
+  const head = /^\s*(?:(?:public|private|protected|internal|static|async|override|readonly|abstract|get|set|suspend|open|final)\s+)*(?:[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(/;
+  let depth = 0;
+  for (let i = start; i <= end; i++) {
+    const s = code[i];
+    if (depth === 1) {
+      const m = head.exec(s);
+      // A body must open here or on the next line (`{`), and a keyword
+      // declaration (`fun`, `function`) is the main outline's already.
+      const opens = m && (/\{\s*$/.test(s) || /^\s*\{/.test(code[i + 1] ?? ""));
+      if (m && opens && !NOT_METHOD.has(m[1]) && !/\b(fun|function|class|interface|object)\s/.test(s)) {
+        const e = braceEnd(code, i, m.index + m[0].length - 1, end);
+        out.push({ name: m[1], kind: "method", start: i, end: e, children: [] });
+      }
+    }
+    for (const c of s) { if (c === "{") depth++; else if (c === "}") depth--; }
+  }
+  return out;
 }
 
 function outlineSql(raw: string[]): OutlineNode[] {

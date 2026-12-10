@@ -411,3 +411,23 @@ test("brace languages: braces in a generic return type are not the body", () => 
   const kt = "fun <T> pick(xs: List<T>): Map<String, T> {\n  return xs.associateBy { it.toString() }\n}\n";
   assert.equal(at(findSymbol(kt, "kotlin", "pick")), "1-3");
 });
+
+test("brace outline: TS class methods without a keyword; declarations inside strings are not code", () => {
+  const ts = [
+    "export class LensPanel {",                       // 1
+    "  private gen = 0;",                             // 2
+    "  static show(ctx: Ctx): LensPanel {",           // 3
+    "    if (x) { return y; }",                       // 4
+    "    return new LensPanel(ctx);",                 // 5
+    "  }",                                            // 6
+    "  private async commits(lens: Lens): Promise<{ a: number }[]> {", // 7
+    "    for (const c of lens.commits) {}",           // 8
+    "    return [];",                                 // 9
+    "  }",                                            // 10
+    "}",                                              // 11
+    'const fixture = "async function load(dir) {";',  // 12
+  ].join("\n");
+  assert.deepEqual(shape(outline(ts, "brace")), ["class LensPanel 1-11", "  method show 3-6", "  method commits 7-10"]);
+  assert.equal(at(findSymbol(ts, "brace", "LensPanel.commits")), "7-10");
+  assert.equal(at(findSymbol(ts, "brace", "load")), "none");
+});
