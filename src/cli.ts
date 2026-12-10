@@ -44,6 +44,7 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
+  patchlens pr-draft [--force]             write lens/pr.md from the lens and the notes: the PR text he will approve
   patchlens approved push | pr             whether he approved the push / the PR in the lens, for exactly the
                                            HEADs there are now (exit 0); a commit after approving makes it stale.
                                            There is no 'approve' command: only he approves, in the tab
@@ -65,6 +66,7 @@ async function main(argv: string[]): Promise<number> {
     case "note-commit": return noteCommit(args);
     case "precommit": return precommit(args);
     case "approved": return approved(args);
+    case "pr-draft": return prDraft(args);
     case "hooks": return hooksCmd(args);
     case "hook": return hook(args);
     case undefined: case "help": case "--help": case "-h":
@@ -391,6 +393,52 @@ async function approved(args: Args): Promise<number> {
   if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
   if (!v.ok) console.log(dim(`  ask him to look at "${kind === "push" ? "Before push" : "PR"}" in the lens and approve — do not ${kind === "push" ? "push" : "open the PR"} before`));
   return v.ok ? 0 : 1;
+}
+
+/**
+ * `patchlens pr-draft`: lens/pr.md from what the lens already knows — the
+ * task and title, the extract, the changes under the analysis tiles they
+ * carry out with their whys, the commits. The agent edits it; he reads and
+ * approves it in the tab; the agent then opens the PR as a draft with it.
+ * An existing pr.md is not overwritten without --force.
+ */
+async function prDraft(args: Args): Promise<number> {
+  const dir = await lensDirFor(args);
+  const loaded = dir && await loadLensIn(dir);
+  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  const file = path.join(dir, "pr.md");
+  if (existsSync(file) && args.force !== "true") { console.log(`${file} (exists; --force to rebuild)`); return 0; }
+  const { lens, base } = loaded;
+  const notes = (await readNotes(dir)).map((n) => n.note).filter((n): n is CommitNote => !!n);
+  const lines: string[] = [`# ${lens.task ? lens.task + ": " : ""}${lens.title}`, ""];
+  if (lens.extract) lines.push(lens.extract.trim(), "");
+  // The changes, under the analysis tiles they carry out; the rest by file.
+  const byTile = new Map<string, string[]>();
+  const commits: string[] = [];
+  for (const r of await reposOf(base, lens.repos)) {
+    for (const c of await lensCommits(r.dir, lens.task, lens.since.get(r.name))) {
+      if (c.pushed) continue;
+      const n = notes.find((x) => c.sha.startsWith(x.commit) || x.commit.startsWith(c.sha));
+      commits.push(`- \`${c.short}\` ${c.subject}${n?.why ? ` — ${n.why}` : ""}`);
+      for (const ch of n?.changes ?? []) {
+        if (!ch.why) continue;
+        const k = ch.tile && lens.byId.get(ch.tile)?.title || "";
+        if (!byTile.has(k)) byTile.set(k, []);
+        byTile.get(k)!.push(`- \`${ch.path}${ch.symbol ? " › " + ch.symbol : ""}\` — ${ch.why}`);
+      }
+    }
+  }
+  if (byTile.size) {
+    lines.push("## Changes", "");
+    for (const [k, items] of [...byTile].sort(([a], [b]) => (a ? 0 : 1) - (b ? 0 : 1))) {
+      lines.push(`### ${k || "Other changes"}`, "", ...[...new Set(items)], "");
+    }
+  }
+  if (commits.length) lines.push("## Commits", "", ...commits, "");
+  await fs.writeFile(file, lines.join("\n"), "utf8");
+  console.log(file);
+  console.log(dim("  edit it; he approves it in the lens (PR); then: gh pr create --draft --title <first line> --body-file <the rest>"));
+  return 0;
 }
 
 // ─────────────────────────────── hooks ───────────────────────────────
