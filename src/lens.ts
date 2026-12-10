@@ -111,7 +111,11 @@ export function readLensText(text: string, file = "lens.json"): unknown {
   return /\.ya?ml$/i.test(file) ? parseYaml(text) : JSON.parse(text);
 }
 
-export const isLensFile = (name: string) => /\.(json|ya?ml)$/i.test(name);
+/** Files beside a lens that are not lenses: the pre-commit view's data. */
+const NOT_LENSES = new Set(["precommit"]);
+
+export const isLensFile = (name: string) =>
+  /\.(json|ya?ml)$/i.test(name) && !NOT_LENSES.has(name.replace(/\.(json|ya?ml)$/i, "").toLowerCase());
 
 /** Parse and normalise. Throws only when the text is not a lens at all. */
 export function parseLens(text: string, file = "lens.json"): Lens {

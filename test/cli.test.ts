@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { buildSync } from "esbuild";
@@ -147,4 +147,34 @@ test("note-commit: the commit's why starts from its message; a written why is ke
   writeFileSync(file, text.replace(/^why: .*$/m, "why: My own words."));
   spawnSync(process.execPath, [cli, "note-commit", "--lens", ".analysis/T-1-x"], { cwd: base, env, encoding: "utf8" });
   assert.match(readFileSync(file, "utf8"), /^why: My own words\.$/m);
+});
+
+test("precommit: whys written before the commit move into its note", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-pre-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const lensDir = path.join(base, ".analysis/T-2-x/lens");
+  mkdirSync(lensDir, { recursive: true });
+  writeFileSync(path.join(lensDir, "analysis.yaml"), head + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n");
+  g("add", "x.py");
+  const env = { ...process.env, PWD: base };
+  const run2 = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", ".analysis/T-2-x"], { cwd: base, env, encoding: "utf8" });
+  const pre = run2("precommit");
+  assert.equal(pre.status, 0, pre.stderr);
+  const preFile = path.join(lensDir, "precommit.yaml");
+  writeFileSync(preFile, readFileSync(preFile, "utf8")
+    .replace(/^why: ""$/m, "why: Pairs, not singles.")                       // the commit's
+    .replace(/^(\s+)why: ""$/m, "$1why: f returns two for the pair count")); // the change's
+  assert.match(readFileSync(preFile, "utf8"), /f returns two/);
+  assert.equal(run2("check").status, 0);                        // precommit.yaml is not taken for a lens
+  g("commit", "-qm", "Two");
+  const note = run2("note-commit");
+  assert.equal(note.status, 0, note.stderr);
+  const noteText = readFileSync(note.stdout.split("\n")[0], "utf8");
+  assert.match(noteText, /^why: Pairs, not singles\.$/m);                    // not the message
+  assert.match(noteText, /why: f returns two for the pair count/);
+  assert.ok(!existsSync(preFile), "the pre-commit file is gone once committed");
 });

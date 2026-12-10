@@ -21,7 +21,7 @@ import * as path from "node:path";
 import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
-import { buildNote, missingWhys, noteText, parseNote, readNotes } from "./commits";
+import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { commitChanges, commitMessage, currentBranch, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
@@ -38,6 +38,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens init  <TASK-ID> <slug>         create <.analysis>/<TASK-ID>-<slug>/lens/analysis.yaml
         [--title "…"] [--agent "…"]
 
+  patchlens precommit                      write lens/precommit.yaml from what is staged (per symbol); you write
+                                           the whys before committing; note-commit carries them into the note
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
@@ -52,11 +54,12 @@ Exit code: 0 clean, 1 problems found, 2 usage error.`;
 async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   switch (args._[0]) {
-    case "check": return check(args._[1]);
+    case "check": return check(args._[1] ?? (typeof args.lens === "string" ? args.lens : undefined));
     case "where": return where(args);
     case "init": return init(args);
     case "commits": return commits(args);
     case "note-commit": return noteCommit(args);
+    case "precommit": return precommit(args);
     case "hooks": return hooksCmd(args);
     case "hook": return hook(args);
     case undefined: case "help": case "--help": case "-h":
@@ -283,7 +286,11 @@ async function noteCommit(args: Args): Promise<number> {
   if (!stdout.trim()) { console.error(`no commit '${rev}' in ${top}`); return 2; }
   const [sha, short, subject] = stdout.trim().split("\t");
   const file = path.join(dir, "commits", `${short}.yaml`);
-  const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
+  // A new note starts from the whys written at pre-commit — the commit's and
+  // each change's (same path + symbol): he may already have read them there.
+  // An existing note keeps its own.
+  const pre = await precommitWhys(dir);
+  const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : pre;
   const note = buildNote(sha, repoName, subject, await commitChanges(top, sha), old);
   // The commit's own why starts from what its author told git: the first
   // paragraph of the message (or the subject). The changes' whys stay the
@@ -291,6 +298,8 @@ async function noteCommit(args: Args): Promise<number> {
   if (!note.why.trim()) note.why = (await commitMessage(top, sha)).body[0] ?? subject;
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, noteText(note), "utf8");
+  // The staged set is committed now: the pre-commit file has done its job.
+  if (pre) await fs.rm(path.join(dir, "precommit.yaml"));
   console.log(file);
   const gaps = missingWhys(note);
   for (const c of note.changes) console.log(`  ${c.kind.padEnd(8)} ${c.path}${c.symbol ? " › " + c.symbol : ""}  +${c.added} -${c.removed}${c.why ? "" : dim("  ← why?")}`);
@@ -311,6 +320,44 @@ async function checkNotes(dir: string, lens: Lens): Promise<{ problems: string[]
     if (gaps.length) warnings.push(`${name}: ${gaps.length} why${gaps.length === 1 ? "" : "s"} missing (${gaps.slice(0, 3).join("; ")}${gaps.length > 3 ? "; …" : ""})`);
   }
   return { problems, warnings, count: notes.length };
+}
+
+/**
+ * The pre-commit view's data: what is staged, per symbol, with the whys the
+ * agent writes *before* committing — the moment he can still review and
+ * comment. On the next note-commit those whys move into the commit's note, so
+ * the reasons are written once. lens/precommit.yaml; a rerun keeps the whys.
+ */
+async function precommit(args: Args): Promise<number> {
+  const dir = await lensDirFor(args);
+  const loaded = dir && await loadLensIn(dir);
+  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  const top = (await repoHere()) ?? loaded.base;
+  const repoName = path.relative(loaded.base, top);
+  if (repoName.startsWith("..")) { console.error(`this repository (${top}) is not under the lens base ${loaded.base}`); return 2; }
+  const staged = await stagedChanges(top);
+  const file = path.join(dir, "precommit.yaml");
+  if (!staged.length) {
+    if (existsSync(file)) await fs.rm(file);
+    console.log("nothing staged");
+    return 0;
+  }
+  const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
+  const note = buildNote(STAGED, repoName, "(staged, not committed yet)", staged, old);
+  await fs.writeFile(file, noteText(note), "utf8");
+  console.log(file);
+  for (const c of note.changes) console.log(`  ${c.kind.padEnd(8)} ${c.path}${c.symbol ? " › " + c.symbol : ""}  +${c.added} -${c.removed}${c.why ? "" : dim("  ← why?")}`);
+  const gaps = missingWhys(note);
+  if (gaps.length) console.log(yellow(`  write ${gaps.length} why${gaps.length === 1 ? "" : "s"} — he reviews them in the Pre-commit view before you commit`));
+  return 0;
+}
+
+const STAGED = "staged";
+
+/** Whys written at pre-commit, by path + symbol, for note-commit to carry over. */
+async function precommitWhys(dir: string): Promise<CommitNote | undefined> {
+  const file = path.join(dir, "precommit.yaml");
+  return existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
 }
 
 // ─────────────────────────────── hooks ───────────────────────────────
