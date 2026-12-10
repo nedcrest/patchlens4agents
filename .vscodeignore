@@ -1,0 +1,8 @@
+**
+!dist/extension.js
+!dist/panel.js
+!media/*.css
+!media/*.svg
+!schema/**
+!package.json
+!README.md

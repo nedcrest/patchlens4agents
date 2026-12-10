@@ -160,6 +160,7 @@
     "@types/node": "^20.19.43",
     "@types/vscode": "1.95",
     "@vscode/vsce": "^3.9.2",
+    "ajv": "^8.20.0",
     "diff": "^9.0.0",
     "esbuild": "^0.28.2",
     "markdown-it": "^15.0.3",
