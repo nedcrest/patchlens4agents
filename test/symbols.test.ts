@@ -164,3 +164,48 @@ test("language by extension", () => {
   assert.equal(langOf("x.ts"), "brace");
   assert.equal(langOf("README"), "other");
 });
+
+import { outline, type OutlineNode } from "../src/resolve/symbols";
+
+const shape = (ns: OutlineNode[]): string[] =>
+  ns.flatMap((n) => [`${n.kind} ${n.name} ${n.start + 1}-${n.end + 1}`, ...shape(n.children).map((s) => "  " + s)]);
+
+test("outline python: constants, classes with methods (decorated), functions", () => {
+  const src = 'SCHEMA = """\nCREATE TABLE a (id INT);\n"""\n' + PY;
+  assert.deepEqual(shape(outline(src, "python")), [
+    "constant SCHEMA 1-3",
+    "constant TIMEOUT 6-6",
+    "class Loader 8-29",
+    "  method name 13-15",
+    "  method login 17-26",
+    "  method download 28-29",
+    "function main 32-33",
+  ]);
+});
+
+test("outline kotlin: classes, methods, top-level functions", () => {
+  assert.deepEqual(shape(outline(KT, "kotlin")), [
+    "class Store 4-4",
+    "class Exporter 6-21",
+    "  method export 9-13",
+    "  method clean 15-16",
+  ]);
+});
+
+test("outline sql: CTEs and macros", () => {
+  assert.deepEqual(shape(outline(SQL, "sql")), [
+    "cte source 3-6", "cte cleaned 8-13", "cte final 13-13", "macro cents 17-19",
+  ]);
+});
+
+test("outline yaml: top-level keys and dbt '- name:' items only, no service keys", () => {
+  assert.deepEqual(shape(outline(YML, "yaml")), [
+    "block version 1-1",
+    "block models 3-14",
+    "  item stg_orders 4-10",
+    "    item id 7-9",
+    "    item qty 10-10",
+    "  item stg_stores 12-14",
+    "    item id 14-14",
+  ]);
+});

@@ -292,3 +292,132 @@ const findYaml: Finder = (lines, name, within, parentIndent): Hit | undefined =>
   }
   return undefined;
 };
+
+// ─────────────────────────────── outline ───────────────────────────────
+
+/** One entry of a file's outline: what a tree shows under the file. */
+export interface OutlineNode {
+  name: string;
+  kind: "class" | "function" | "method" | "constant" | "cte" | "macro" | "item" | "block";
+  start: number;
+  end: number;
+  children: OutlineNode[];
+}
+
+/**
+ * The structure of a file, for the tree view, when no language server gives
+ * one. Deliberately shallow: what a person scans for — classes and their
+ * methods, functions, module constants, CTEs, macros, dbt schema items.
+ */
+export function outline(text: string, lang: Lang): OutlineNode[] {
+  const lines = text.split(/\r?\n/);
+  switch (lang) {
+    case "python": return outlinePython(lines);
+    case "kotlin":
+    case "brace": return outlineBrace(lines);
+    case "sql": return outlineSql(lines);
+    case "yaml": return outlineYaml(lines);
+    default: return [];
+  }
+}
+
+function outlinePython(lines: string[]): OutlineNode[] {
+  const top: OutlineNode[] = [];
+  const stack: { indent: number; node: OutlineNode }[] = [];
+  let triple = "";
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (triple) { triple = tripleAfter(line, triple); continue; }
+    const m = /^(\s*)(?:async\s+)?(def|class)\s+(\w+)/.exec(line);
+    const c = !m && /^([A-Z][A-Z0-9_]*)\s*(?::[^=]+)?=(?!=)/.exec(line);
+    triple = tripleAfter(line, "");
+    if (!m && !c) continue;
+    const indent = m ? indentOf(m[1]) : 0;
+    while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
+    const parent = stack[stack.length - 1]?.node;
+    const end = pythonEnd(lines, i, indent, lines.length - 1);
+    const node: OutlineNode = m
+      ? { name: m[3], kind: m[2] === "class" ? "class" : parent?.kind === "class" ? "method" : "function", start: i, end, children: [] }
+      : { name: (c as RegExpExecArray)[1], kind: "constant", start: i, end, children: [] };
+    if (m && node.kind !== "constant") {
+      let s = i;
+      while (s > 0 && /^\s*@/.test(lines[s - 1]) && indentOf(lines[s - 1]) === indent) s--;
+      node.start = s;
+    }
+    (parent ? parent.children : top).push(node);
+    if (m) stack.push({ indent, node });
+    if (c) triple = "";   // the constant's own block already skipped its string
+    if (c) i = end;
+  }
+  return top;
+}
+
+function outlineBrace(lines: string[]): OutlineNode[] {
+  const re = /\b(?:(?:data|enum|sealed|abstract|open|inner|value|annotation)\s+)*(class|interface|object|fun|function)\s+(?:<[^>]*>\s*)?(?:[\w<>?,. ]+\.)?(\w+)/;
+  const found: OutlineNode[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = stripLineComment(lines[i]);
+    const m = re.exec(line);
+    if (!m || /^\s*(\*|\/\/)/.test(lines[i])) continue;
+    const end = braceEnd(lines, i, m.index + m[0].length, lines.length - 1);
+    const kind = m[1] === "fun" || m[1] === "function" ? "function" : "class";
+    found.push({ name: m[2], kind, start: i, end, children: [] });
+  }
+  return nestByRange(found, (child, parent) => {
+    if (child.kind === "function" && parent.kind === "class") child.kind = "method";
+  });
+}
+
+function outlineSql(lines: string[]): OutlineNode[] {
+  const out: OutlineNode[] = [];
+  const tag = /\{%-?\s*(macro|test|materialization|snapshot)\s+(\w+)/i;
+  const cte = /(?:^|[\s,(])(\w+)\s+as\s*\(/i;
+  for (let i = 0; i < lines.length; i++) {
+    const t = tag.exec(lines[i]);
+    if (t) {
+      const b = findSql(lines, t[2], { start: i, end: lines.length - 1 });
+      out.push({ name: t[2], kind: "macro", start: i, end: b?.end ?? i, children: [] });
+      continue;
+    }
+    const c = cte.exec(lines[i]);
+    if (c && !/^(select|from|cast|over|exists|in|not|then|else|when|end)$/i.test(c[1])) {
+      out.push({ name: c[1], kind: "cte", start: i, end: parenEnd(lines, i, c.index, lines.length - 1), children: [] });
+    }
+  }
+  return nestByRange(out, undefined, true);
+}
+
+function outlineYaml(lines: string[]): OutlineNode[] {
+  const out: OutlineNode[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const item = /^(\s*)-\s+name:\s*["']?([\w.-]+)["']?/.exec(lines[i]);
+    const key = !item && /^([\w.-]+)\s*:/.exec(lines[i]);
+    if (!item && !key) continue;
+    const name = item ? item[2] : (key as RegExpExecArray)[1];
+    const hit = findYaml(lines, name, { start: i, end: lines.length - 1 }, -1);
+    out.push({ name, kind: item ? "item" : "block", start: i, end: hit?.end ?? i, children: [] });
+  }
+  return nestByRange(out);
+}
+
+/** Nest flat entries by line containment: an entry inside another's lines is its child. */
+function nestByRange(
+  flat: OutlineNode[],
+  onNest?: (child: OutlineNode, parent: OutlineNode) => void,
+  closerOpensSibling = false,
+): OutlineNode[] {
+  const top: OutlineNode[] = [];
+  const stack: OutlineNode[] = [];
+  for (const n of [...flat].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    // In SQL, `), final as (` opens a sibling on the line where the previous
+    // CTE closes, so there a child must start before its parent's last line.
+    // Elsewhere (a YAML item on its model's last line) the last line counts.
+    const inside = (p: OutlineNode) =>
+      n.start > p.start && n.end <= p.end && (!closerOpensSibling || n.start < p.end || n.end < p.end);
+    while (stack.length && !inside(stack[stack.length - 1])) stack.pop();
+    const parent = stack[stack.length - 1];
+    if (parent) { onNest?.(n, parent); parent.children.push(n); } else top.push(n);
+    stack.push(n);
+  }
+  return top;
+}
