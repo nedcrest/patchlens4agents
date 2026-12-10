@@ -95,7 +95,25 @@ export class LensPanel {
     );
   }
 
+  /** Git changes the lens files do not show — a commit, a push, `git add` —
+   *  redraw the tab too: each repository's HEAD, branches, remote branches and
+   *  index are watched (the "Before push" count would go stale after a push). */
+  private gitWatchers: vscode.Disposable[] = [];
+  private async watchGit(): Promise<void> {
+    if (this.gitWatchers.length || !this.lens) return;
+    for (const r of await reposOf(this.base, this.lens.repos)) {
+      const w = vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(vscode.Uri.file(r.dir), ".git/{HEAD,index,packed-refs,refs/**}"));
+      const again = () => LensPanel.reloadIfOpen(this.uri);
+      w.onDidChange(again);
+      w.onDidCreate(again);
+      w.onDidDelete(again);
+      this.gitWatchers.push(w);
+    }
+  }
+
   private dispose(): void {
+    this.gitWatchers.forEach((w) => w.dispose());
     LensPanel.open.delete(this.uri.fsPath);
     this.highlightDeco.dispose();
     this.disposables.forEach((d) => d.dispose());
@@ -131,6 +149,7 @@ export class LensPanel {
     view.touched = await this.touched(this.lens);
     view.commits = await this.commits(this.lens).catch(() => []);
     view.inputs = await readInputs(this.lensDir);
+    void this.watchGit();
     view.stages = await this.stages(this.lens, view.commits).catch(() => ({ push: { state: "none" as const, why: "", target: "", commits: [] } }));
     this.post({ type: "lens", lens: view, gen });
   }
