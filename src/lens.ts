@@ -88,15 +88,17 @@ export interface Lens {
   problems: string[];
 }
 
-export function parseRange(r: RawRange | string | undefined): LineSpan | undefined {
+export function parseRange(r: RawRange | string | unknown): LineSpan | undefined {
   if (r === undefined) return undefined;
   if (typeof r === "string") {
     const m = /^(\d+)(?:-(\d+))?$/.exec(r.trim());
     if (!m) return undefined;
     const start = Number(m[1]);
+    if (start < 1) return undefined;   // lines count from 1
     return { start, end: m[2] ? Number(m[2]) : start };
   }
-  if (Number.isInteger(r.start) && Number.isInteger(r.end)) return { start: r.start, end: r.end };
+  const o = r as RawRange;
+  if (o && typeof o === "object" && Number.isInteger(o.start) && Number.isInteger(o.end) && o.start >= 1) return { start: o.start, end: o.end };
   return undefined;
 }
 
@@ -118,48 +120,88 @@ export function parseLens(text: string, file = "lens.json"): Lens {
   const byId = new Map<string, Tile>();
   let anon = 0;
 
+  // Agents make slips: `links: ok`, `tags: x`, `details: 5`. Each one becomes a
+  // problem named after its tile and the field is dropped — never a throw, so
+  // one bad field does not hide the other ninety-nine tiles.
+  const str = (v: unknown, field: string, owner: string): string | undefined => {
+    if (v === undefined || v === null) return undefined;
+    if (typeof v === "string") return v;
+    problems.push(`${owner}: '${field}' should be text, got ${JSON.stringify(v)}${typeof v === "number" ? " — quote it" : ""}`);
+    return undefined;
+  };
+  const list = <T>(v: unknown, field: string, owner: string): T[] => {
+    if (v === undefined || v === null) return [];
+    if (Array.isArray(v)) return v as T[];
+    problems.push(`${owner}: '${field}' should be a list, got ${JSON.stringify(v)}`);
+    return [];
+  };
+
   const tile = (t: RawTile, where: string): Tile | undefined => {
-    if (!t || typeof t.title !== "string") {
+    if (!t || typeof t !== "object" || typeof t.title !== "string") {
       problems.push(`${where}: a tile without a title was skipped`);
       return undefined;
     }
-    const base = t.id ?? (t.path || t.dbt ? `${t.path ?? "dbt:" + t.dbt}${t.symbol ? "#" + t.symbol : ""}` : `tile-${++anon}`);
+    const who = t.title;
+    const path = str(t.path, "path", who);
+    const symbol = str(t.symbol, "symbol", who);
+    const dbt = str(t.dbt, "dbt", who);
+    const tid = str(t.id, "id", who);
+    const base = tid ?? (path || dbt ? `${path ?? "dbt:" + dbt}${symbol ? "#" + symbol : ""}` : `tile-${++anon}`);
     let id = base;
     for (let n = 2; byId.has(id); n++) id = `${base}~${n}`;
-    if (t.id && id !== t.id) problems.push(`id '${t.id}' is used twice; the second is '${id}'`);
-    const range = parseRange(t.range);
-    if (t.range !== undefined && !range) problems.push(`${t.title}: range '${JSON.stringify(t.range)}' is not lines`);
-    if (range && range.end < range.start) problems.push(`${t.title}: range ends before it starts`);
-    if (t.status === "proposed" && !t.change) problems.push(`${t.title}: proposed, but no 'change'`);
+    if (tid && id !== tid) problems.push(`id '${tid}' is used twice; the second is '${id}'`);
+    let range = parseRange(t.range);
+    if (t.range !== undefined && !range) problems.push(`${who}: range '${JSON.stringify(t.range)}' is not lines (1-based, "12-40")`);
+    if (range && range.end < range.start) { problems.push(`${who}: range ends before it starts`); range = undefined; }
+    if ((symbol || range) && !path && !dbt) problems.push(`${who}: has a ${symbol ? "symbol" : "range"} but no 'path' or 'dbt'`);
+    let status: Status = "context";
+    if (t.status !== undefined) {
+      if (t.status === "context" || t.status === "proposed" || t.status === "changed") status = t.status;
+      else problems.push(`${who}: status '${String(t.status)}' is not context, proposed or changed`);
+    }
+    let change: Tile["change"];
+    if (t.change !== undefined) {
+      const c = t.change as Record<string, unknown>;
+      const nw = c && typeof c === "object" ? str(c.new, "change.new", who) : undefined;
+      if (nw === undefined) problems.push(`${who}: 'change' needs 'new' (text)`);
+      else change = { new: nw, old: str(c.old, "change.old", who), why: str(c.why, "change.why", who) };
+    }
+    if (status === "proposed" && !change) problems.push(`${who}: proposed, but no 'change'`);
+    const links = list<unknown>(t.links, "links", who).flatMap((l) => {
+      if (typeof l === "string") return [{ to: l }];
+      if (l && typeof l === "object" && typeof (l as { to?: unknown }).to === "string") {
+        const o = l as { to: string; label?: unknown };
+        return [{ to: o.to, label: typeof o.label === "string" ? o.label : undefined }];
+      }
+      problems.push(`${who}: a link should be a tile id or {to: id}, got ${JSON.stringify(l)}`);
+      return [];
+    });
     const out: Tile = {
       id,
       title: t.title,
-      summary: typeof t.summary === "string" ? t.summary : "",
-      details: t.details,
-      path: t.path,
-      symbol: t.symbol,
-      range,
-      dbt: t.dbt,
-      status: t.status ?? "context",
-      change: t.change,
-      links: (t.links ?? []).map((l) => (typeof l === "string" ? { to: l } : l)),
-      tags: t.tags ?? [],
+      summary: str(t.summary, "summary", who) ?? "",
+      details: str(t.details, "details", who),
+      path, symbol, range, dbt, status, change, links,
+      tags: list<unknown>(t.tags, "tags", who).map(String),
       tiles: [],
     };
     byId.set(id, out);
-    out.tiles = (t.tiles ?? []).map((c) => tile(c, t.title)).filter((c): c is Tile => !!c);
+    out.tiles = list<RawTile>(t.tiles, "tiles", who).map((c) => tile(c, who)).filter((c): c is Tile => !!c);
     return out;
   };
 
   let gid = 0;
-  const group = (g: RawGroup, depth: number): Group => ({
-    id: g.id ?? `group-${++gid}`,
-    title: g.title ?? "(untitled)",
-    summary: g.summary,
-    open: g.open ?? depth === 0,
-    groups: (g.groups ?? []).map((c) => group(c, depth + 1)),
-    tiles: (g.tiles ?? []).map((t) => tile(t, g.title)).filter((t): t is Tile => !!t),
-  });
+  const group = (g: RawGroup, depth: number): Group => {
+    const title = typeof g?.title === "string" ? g.title : String(g?.title ?? "(untitled)");
+    return {
+      id: typeof g?.id === "string" ? g.id : `group-${++gid}`,
+      title,
+      summary: str(g?.summary, "summary", title),
+      open: typeof g?.open === "boolean" ? g.open : depth === 0,
+      groups: list<RawGroup>(g?.groups, "groups", title).map((c) => group(c, depth + 1)),
+      tiles: list<RawTile>(g?.tiles, "tiles", title).map((t) => tile(t, title)).filter((t): t is Tile => !!t),
+    };
+  };
 
   const groups = raw.groups.map((g) => group(g, 0));
   for (const t of byId.values()) {
@@ -170,7 +212,7 @@ export function parseLens(text: string, file = "lens.json"): Lens {
   if (raw.version !== 1) problems.push(`version ${raw.version}: this extension reads version 1`);
 
   return {
-    task: raw.task, title: raw.title ?? "(untitled lens)", created: raw.created, agent: raw.agent,
+    task: typeof raw.task === "string" ? raw.task : undefined, title: typeof raw.title === "string" ? raw.title : "(untitled lens)", created: raw.created, agent: raw.agent,
     repos: raw.repos ?? [], extract: raw.extract, groups, byId, problems,
   };
 }

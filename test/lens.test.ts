@@ -58,3 +58,24 @@ test("a YAML lens: code in block scalars needs no escaping", () => {
   assert.equal(tile.change?.new, 'def f(x: str = "a\\\\b"):\n    return x\n');
   assert.deepEqual(lens.problems, []);
 });
+
+test("slips in single fields become problems; the rest of the lens survives", () => {
+  const lens = parseLens([
+    "version: 1", "title: t", "groups:", "  - title: g", "    tiles:",
+    "      - { title: a, summary: s, links: ok, tags: x, details: 5 }",
+    "      - { title: b, summary: s, status: proposed, change: { old: x } }",
+    "      - { title: c, summary: s, path: x.py, symbol: 1.10, range: '0-3' }",
+    "      - { title: d, summary: s, tiles: nope }",
+    "      - { title: e, summary: s, symbol: f }",
+    "      - { title: fine, summary: s, path: x.py, symbol: f }",
+  ].join("\n"), "lens.yaml");
+  assert.equal(lens.byId.size, 6);
+  const p = lens.problems.join("\n");
+  for (const want of ["'links' should be a list", "'tags' should be a list", "'details' should be text",
+    "'change' needs 'new'", "proposed, but no 'change'", "'symbol' should be text", "quote it",
+    "range '\"0-3\"' is not lines", "'tiles' should be a list", "has a symbol but no 'path'"]) {
+    assert.ok(p.includes(want), `missing: ${want}\n${p}`);
+  }
+  const fine = [...lens.byId.values()].find((t) => t.title === "fine")!;
+  assert.equal(fine.symbol, "f");
+});
