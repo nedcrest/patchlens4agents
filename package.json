@@ -59,9 +59,9 @@
       },
       {
         "command": "patchlens.openLensFile",
-        "title": "Open Lens JSON",
+        "title": "Open Lens File",
         "category": "PatchLens",
-        "icon": "$(json)"
+        "icon": "$(go-to-file)"
       },
       {
         "command": "patchlens.addRoot",

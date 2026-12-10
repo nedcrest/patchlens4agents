@@ -151,7 +151,9 @@ function render(): void {
   }
   tools.appendChild(button(state.treeHidden ? "Show tree" : "Hide tree", "The project tree on the left: where each tile lives",
     () => { state.treeHidden = !state.treeHidden; save(); render(); }, "quiet"));
-  tools.appendChild(button("JSON", "Open the lens file", () => vscode.postMessage({ type: "raw" }), "quiet"));
+  // Named after the file it opens: agents write YAML, JSON still works.
+  const format = /\.ya?ml$/i.test(lens.file) ? "YAML" : "JSON";
+  tools.appendChild(button(format, `Open the lens file (${format})`, () => vscode.postMessage({ type: "raw" }), "quiet"));
   head.appendChild(tools);
   app.appendChild(head);
 
