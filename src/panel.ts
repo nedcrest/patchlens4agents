@@ -296,7 +296,7 @@ export class LensPanel {
           id: `chg:staged:${c.path}#${c.symbol ?? ""}`, sha: "staged", short: "staged", repo,
           file: repo ? `${repo}/${c.path}` : c.path, path: c.path, symbol: c.symbol, kind: c.kind,
           added: c.added, removed: c.removed, why: c.why ? md.renderInline(c.why) : "",
-          tile: tile ? c.tile : undefined, tileTitle: tile ? tile.title : undefined,
+          tile: tile ? c.tile : undefined, tileTitle: tile ? tile.title : undefined, uses: c.uses,
         };
       }),
     };
@@ -325,7 +325,7 @@ export class LensPanel {
           file: repo ? `${repo}/${c.path}` : c.path, path: c.path,
           symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed, lines: c.lines,
           why: n?.why ? md.renderInline(n.why) : "",
-          tile: tile ? n!.tile : undefined, tileTitle: tile ? tile.title : undefined,
+          tile: tile ? n!.tile : undefined, tileTitle: tile ? tile.title : undefined, uses: n?.uses,
         };
       }),
     };

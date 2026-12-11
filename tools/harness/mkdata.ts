@@ -44,7 +44,7 @@ list("");
         const id = `chg:${c.short}:${ch.path}#${ch.symbol ?? ""}`;
         return { id, sha: c.sha, short: c.short, repo: r.name, file: r.name ? `${r.name}/${ch.path}` : ch.path, path: ch.path,
           symbol: ch.symbol, kind: ch.kind, added: ch.added, removed: ch.removed, lines: ch.lines,
-          why: w?.why ?? "", tile: w?.tile, tileTitle: w?.tile ? lens.byId.get(w.tile)?.title : undefined };
+          why: w?.why ?? "", tile: w?.tile, tileTitle: w?.tile ? lens.byId.get(w.tile)?.title : undefined, uses: w?.uses };
       });
       for (const ch of changes) diffs[ch.id] = renderUnified(await fileDiffText(r.dir, c.sha, ch.path, 3), ch.lines?.start, ch.lines?.end);
       const msg = await commitMessage(r.dir, c.sha);
@@ -69,7 +69,7 @@ list("");
     if (pre?.changes.length) {
       stages.precommit = { changes: pre.changes.length, missing: pre.changes.filter((c) => !c.why).length + (pre.why ? 0 : 1), ...verdict("commit" as any, true) };
       commitViews.staged = { sha: "staged", short: "staged", repo: "", subject: "Staged", why: pre.why, message: [], trailers: [],
-        changes: pre.changes.map((c) => ({ id: `chg:staged:${c.path}#${c.symbol ?? ""}`, sha: "staged", short: "staged", repo: "", file: c.path, path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed, why: c.why })) };
+        changes: pre.changes.map((c) => ({ id: `chg:staged:${c.path}#${c.symbol ?? ""}`, sha: "staged", short: "staged", repo: "", file: c.path, path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed, why: c.why, uses: c.uses })) };
     }
   } catch { /* none */ }
   try {

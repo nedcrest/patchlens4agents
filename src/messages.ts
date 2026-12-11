@@ -67,6 +67,8 @@ export interface ViewChange {
   added: number; removed: number;
   lines?: { start: number; end: number };
   why: string; tile?: string; tileTitle?: string;
+  /** What this change uses, as the agent wrote it (src/flow.ts). */
+  uses?: { to: string; label?: string }[];
 }
 
 export interface CommitView {

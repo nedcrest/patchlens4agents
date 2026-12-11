@@ -16,6 +16,9 @@ Everything here was found by running the timeline end to end in a sandbox
   ("imports for the price check") — not a sentence about nothing.
 - A reason several changes share goes in the commit's `why`; each change says
   its own part. The tab shows a repeated why once, under the file.
+- `uses` (format.md): write it where the order of reading matters — a schema
+  before the code that reads it, a helper before its callers. Three or more
+  changes with none get a hint from `precommit`; unrelated changes need none.
 - One commit per subtask: stage only that subtask, `precommit`, get the
   approval, commit; then the next. Never sweep two subtasks into one.
 - The pre-commit hook may say "not in the lens: …": add tiles for names that

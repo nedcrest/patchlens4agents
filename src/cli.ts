@@ -24,6 +24,7 @@ import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./len
 import { judge, readApprovals, type Verdict } from "./approvals";
 import { readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
+import { flowLayout } from "./flow";
 import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
@@ -335,6 +336,7 @@ async function noteCommit(args: Args): Promise<number> {
   console.log(file);
   const gaps = missingWhys(note);
   for (const c of note.changes) console.log(`  ${c.kind.padEnd(8)} ${c.path}${c.symbol ? " › " + c.symbol : ""}  +${c.added} -${c.removed}${c.why ? "" : dim("  ← why?")}`);
+  usesReport(note);
   if (gaps.length) console.log(yellow(`  write ${gaps.length} why${gaps.length === 1 ? "" : "s"} in the file${old ? "" : ""}; 'tile' links a change to its analysis tile`));
   return 0;
 }
@@ -381,7 +383,19 @@ async function precommit(args: Args): Promise<number> {
   for (const c of note.changes) console.log(`  ${c.kind.padEnd(8)} ${c.path}${c.symbol ? " › " + c.symbol : ""}  +${c.added} -${c.removed}${c.why ? "" : dim("  ← why?")}`);
   const gaps = missingWhys(note);
   if (gaps.length) console.log(yellow(`  write ${gaps.length} why${gaps.length === 1 ? "" : "s"} — he reviews them in the Pre-commit view before you commit`));
+  usesReport(note);
   return 0;
+}
+
+/** The logical layout draws `uses`: say which name no change here, and
+ *  suggest it when several changes are drawn with no relation at all. */
+function usesReport(note: CommitNote): void {
+  const flow = flowLayout(note.changes.map((c, i) => ({ id: String(i), sha: note.commit, path: c.path, symbol: c.symbol, uses: c.uses, tile: c.tile })));
+  for (const u of flow.unresolved) console.log(yellow(`  uses: no change here is called that — ${u}`));
+  const named = note.changes.filter((c) => c.symbol).length;
+  if (named >= 3 && !note.changes.some((c) => c.uses?.length)) {
+    console.log(dim("  'uses' on a change (a symbol it calls or reads) draws the arrows of the tab's logical layout"));
+  }
 }
 
 const STAGED = "staged";

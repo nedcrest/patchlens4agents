@@ -152,10 +152,16 @@ details.group > summary { border-left: 4px solid var(--tone); background: color-
 
 /* ─── layout: the tree on the left, tiles on the right ─── */
 .head { margin-bottom: 0; }
-.layout { display: grid; grid-template-columns: var(--treeW, 460px) minmax(0, 1fr); gap: 18px; align-items: start; padding-top: 14px; }
+.layout { display: grid; grid-template-columns: var(--treeW, 460px) 14px minmax(0, 1fr); column-gap: 4px; align-items: start; padding-top: 14px; }
 .layout.no-tree { grid-template-columns: minmax(0, 1fr); }
-.layout.no-tree .tree { display: none; }
-@media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } .tree { position: static !important; max-height: 40vh !important; } }
+.layout.no-tree .tree, .layout.no-tree .splitter { display: none; }
+/* The tree's edge: the cursor says "drag"; a line shows while hovered or dragged. */
+.splitter { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
+.splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px; border-radius: 1px; background: transparent; transition: background .12s; }
+.splitter:hover::after, .splitter:focus-visible::after, body.resizing .splitter::after { background: var(--vscode-focusBorder, #0078d4); }
+.splitter:focus-visible { outline: none; }
+body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
+@media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } .splitter { display: none; } .tree { position: static !important; max-height: 40vh !important; } }
 
 .tree {
   position: sticky; top: calc(var(--headH, 120px) + 8px);
@@ -291,3 +297,23 @@ details.group > summary .chip.link { margin-left: auto; }
 .tree-levels .btn { font-size: .65em; }
 .tree-levels .btn.on { color: var(--vscode-button-foreground, #fff); background: var(--vscode-button-background, #0e639c); border-color: transparent; }
 .strip-btn.s-pre-waiting { font-weight: 600; box-shadow: inset 0 0 0 999px hsl(140 50% 40% / .18); }
+
+/* The logical layout (IDEAS 22): columns by dependency, arrows to what a change uses. */
+.commit-head { position: relative; }
+.layout-switch { float: right; display: inline-flex; border: 1px solid var(--vscode-panel-border); border-radius: 6px; overflow: hidden; margin: 0 0 6px 12px; }
+.layout-switch .seg { border: 0; border-radius: 0; margin: 0; padding: 5px 12px; font-size: 1em; background: transparent; }
+.layout-switch .seg + .seg { border-left: 1px solid var(--vscode-panel-border); }
+.layout-switch .seg.on { background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #fff); font-weight: 600; }
+.flow-hint, .flow-empty { margin: 10px 0; }
+.flow-cols { position: relative; display: flex; align-items: flex-start; gap: var(--flowGap, 160px); overflow-x: auto; padding: 8px 4px 16px; margin-bottom: var(--gap); }
+.flow-col { flex: none; width: var(--tileW, 340px); display: flex; flex-direction: column; gap: var(--flowRowGap, 40px); position: relative; z-index: 1; }
+/* Under the cards: an arrow that crosses a column passes behind its cards, not over their text. */
+.flow-arrows { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; overflow: visible; }
+.flow-edge path { fill: none; stroke: var(--vscode-textLink-foreground, #4daafc); stroke-width: 1.6; opacity: .75; }
+.flow-tip { fill: var(--vscode-textLink-foreground, #4daafc); }
+.flow-edge text { font-size: .85em; fill: var(--vscode-foreground); paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 4px; stroke-linejoin: round; }
+.flow-arrows.focus .flow-edge { opacity: .15; }
+.flow-arrows.focus .flow-edge.hl { opacity: 1; }
+.flow-arrows.focus .flow-edge.hl path { stroke-width: 2.6; opacity: 1; }
+.layout-tools { float: right; display: flex; align-items: center; gap: 14px; margin: 0 0 6px 12px; }
+.layout-tools .layout-switch { float: none; margin: 0; }

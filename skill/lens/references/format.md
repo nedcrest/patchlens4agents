@@ -63,6 +63,7 @@ Written by `patchlens note-commit`; you fill in the whys. A rerun keeps them.
 | `changes[]` | git | One per changed function / class / CTE (`symbol`), or per file (`path` only) for changes outside any symbol: `kind` (added / changed / removed), `added`, `removed` lines. |
 | `changes[].why` | you | One sentence: what *this* change is for. Leave the shared reason to the commit's `why`. |
 | `changes[].tile` | you | The analysis tile this change carries out (that tile needs an `id`). |
+| `changes[].uses` | you | Other changes *of the same commit, pre-commit or push* this one calls, reads or imports: `[load_prices, {to: "schema.sql", label: reads}]` — a symbol, a path, or `path#symbol`; `label` defaults to "uses". The tab's logical layout puts what is used on the left and draws an arrow to it. Only real calls/reads you saw — not "related". `precommit` / `note-commit` name any that match no change. |
 
 ## The other files in `lens/`
 

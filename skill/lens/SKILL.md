@@ -162,7 +162,9 @@ you act**. Details and edge cases: `references/timeline.md`.
    (read, not acting yet — say why).
 2. **Stage, then `patchlens precommit`**; write in `lens/precommit.yaml` the
    commit's `why` and each change's (`tile: <id>` where a change carries out an
-   analysis tile). A rerun keeps your whys. **Stop: he reviews and approves the
+   analysis tile; `uses: [<symbol>, {to: <symbol>, label: reads}]` where it
+   calls, reads or imports another change of the same set — the tab's
+   "Logical · arrows" layout draws those). A rerun keeps your whys and uses. **Stop: he reviews and approves the
    commit.** Read new comments; restage and rerun `precommit` if you change
    anything — that makes his approval stale, on purpose.
 3. **`patchlens approved commit` = 0 → commit**, then `patchlens note-commit`

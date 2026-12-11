@@ -11,6 +11,7 @@
 
 import type { CodeReply, CommitView, Entry, ToHost, ToTab, Touched, ViewChange, ViewCommit, ViewGroup, ViewLens, ViewTile } from "../src/messages";
 import type { OutlineNode } from "../src/resolve/symbols";
+import { flowLayout, type FlowEdge } from "../src/flow";
 
 declare function acquireVsCodeApi(): {
   postMessage(m: unknown): void;
@@ -24,6 +25,10 @@ interface State {
   treeOpen: string[]; treeOnly: boolean; treeSeed: string; treeHidden: boolean;
   /** Pixel widths from the sliders: a tile's minimum width, the tree's width. */
   tileW: number; treeW: number;
+  /** Changes in a commit / pre-commit / before-push view: by file (A–Z) or by dependency, with arrows. */
+  layout: "files" | "logic";
+  /** Logical layout: the space between columns, in pixels (his ask: it was all bunched up). */
+  flowGap: number;
   /** Tree text size as a multiple of the UI text. */
   treeScale: number;
   /** The tile looked at last, marked in both views. */
@@ -44,7 +49,7 @@ const vscode = acquireVsCodeApi();
 /** Every message to the extension goes through here, typed. */
 const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false, 
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false, layout: "files", flowGap: 160, 
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -76,7 +81,7 @@ function htmlEl(tag: "div" | "span" | "p" | "li", cls: string, html: string): HT
 }
 
 /** A width slider bound to a CSS variable; the value is remembered. */
-function slider(label: string, title: string, key: "tileW" | "treeW" | "treeScale", min: number, max: number, step = 10): HTMLElement {
+function slider(label: string, title: string, key: "tileW" | "treeW" | "treeScale" | "flowGap", min: number, max: number, step = 10): HTMLElement {
   const box = el("label", "slider");
   box.title = title;
   const input = el("input");
@@ -98,6 +103,11 @@ function applyWidths(): void {
   document.documentElement.style.setProperty("--tileW", `${state.tileW}px`);
   document.documentElement.style.setProperty("--treeW", `${state.treeW}px`);
   document.documentElement.style.setProperty("--treeScale", String(state.treeScale ?? 1.5));
+  const g = state.flowGap ?? 160;
+  document.documentElement.style.setProperty("--flowGap", `${g}px`);
+  // Rows open up with the columns, less: arrows run sideways more than down.
+  document.documentElement.style.setProperty("--flowRowGap", `${Math.round(Math.max(12, g / 4))}px`);
+  window.dispatchEvent(new Event("flow-redraw"));
 }
 applyWidths();
 
@@ -159,7 +169,6 @@ function render(): void {
   tools.appendChild(button("Collapse all", "Close every group, tile and code segment", () => setAll(false)));
   tools.appendChild(slider("Tiles", "How wide a tile is; wider tiles mean fewer per row", "tileW", 220, 1000));
   if (!state.treeHidden) {
-    tools.appendChild(slider("Tree", "How wide the project tree is", "treeW", 260, 1000));
     tools.appendChild(slider("Tree text", "How large the tree's text is", "treeScale", 0.8, 2, 0.05));
   }
   tools.appendChild(button(state.treeHidden ? "Show tree" : "Hide tree", "The project tree on the left: where each tile lives",
@@ -175,11 +184,51 @@ function render(): void {
   aside.id = "tree";
   const main = el("main");
   main.id = "main";
-  layout.append(aside, main);
+  layout.append(aside, treeSplitter(), main);
   app.appendChild(layout);
   document.documentElement.style.setProperty("--headH", `${head.offsetHeight}px`);
   if (!state.treeHidden) renderTree();
   renderMain();
+}
+
+/**
+ * The tree's edge, dragged to resize it in real time (his ask: instead of a
+ * "Tree" slider). Double-click: back to the default; arrow keys: 20 px.
+ */
+function treeSplitter(): HTMLElement {
+  const bar = el("div", "splitter");
+  bar.title = "Drag to resize the tree · double-click: default width";
+  bar.tabIndex = 0;
+  bar.setAttribute("role", "separator");
+  bar.setAttribute("aria-orientation", "vertical");
+  bar.setAttribute("aria-label", "Tree width");
+  const set = (w: number) => {
+    state.treeW = Math.round(Math.max(200, Math.min(window.innerWidth - 320, w)));
+    bar.setAttribute("aria-valuenow", String(state.treeW));
+    applyWidths();
+  };
+  bar.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = state.treeW;
+    try { bar.setPointerCapture(e.pointerId); } catch { /* a synthetic event has no pointer to capture */ }
+    document.body.classList.add("resizing");
+    const move = (m: PointerEvent) => set(w0 + m.clientX - x0);
+    const up = () => {
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("pointerup", up);
+      bar.removeEventListener("pointercancel", up);
+      document.body.classList.remove("resizing");
+      save();
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", up);
+    bar.addEventListener("pointercancel", up);
+  });
+  bar.addEventListener("dblclick", () => { set(460); save(); });
+  bar.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); set(state.treeW + (e.key === "ArrowLeft" ? -20 : 20)); save(); }
+  });
+  return bar;
 }
 
 function renderMain(): void {
@@ -649,6 +698,7 @@ function renderCommitView(main: HTMLElement): void {
   if (!c) { state.view = "analysis"; save(); renderMain(); return; }
   const data = askCommit(c);
   const head = el("section", "extract commit-head");
+  head.appendChild(layoutSwitch());
   head.appendChild(el("div", "label", c.sha === "staged"
     ? "Pre-commit · staged, not committed — the whys can still change"
     : `Commit ${c.short} · ${c.date}${c.repo ? " · " + c.repo : ""}${c.pushed ? " · pushed" : ""}`));
@@ -678,6 +728,7 @@ function renderCommitView(main: HTMLElement): void {
       d ? `What is staged is not what the agent described — ${d}. Ask the agent to run patchlens precommit again; then approve.` : undefined));
   }
   if (!data) { main.appendChild(el("p", "pending", "Reading the commit…")); return; }
+  if (state.layout === "logic") { main.appendChild(flowEl(data.changes, false)); return; }
   // One group per file, in the commit's order.
   const files = new Map<string, ViewChange[]>();
   for (const ch of data.changes) { if (!files.has(ch.file)) files.set(ch.file, []); files.get(ch.file)!.push(ch); }
@@ -716,6 +767,7 @@ function renderPrepush(main: HTMLElement): void {
   if (!lens) return;
   const list = prepushCommits();
   const head = el("section", "extract commit-head");
+  head.appendChild(layoutSwitch());
   head.appendChild(el("div", "label", "Before push"));
   head.appendChild(el("h2", "commit-subject", `${list.length} commit${list.length === 1 ? "" : "s"} not pushed`));
   const owed = list.filter((c) => !c.noted || c.missing);
@@ -733,6 +785,7 @@ function renderPrepush(main: HTMLElement): void {
   }
   const loaded = list.map((c) => askCommit(c));
   if (loaded.some((x) => !x)) { main.appendChild(el("p", "pending", `Reading ${loaded.filter((x) => !x).length} commits…`)); return; }
+  if (state.layout === "logic") { main.appendChild(flowEl((loaded as CommitView[]).flatMap((d) => d.changes), true)); return; }
   // Under the analysis tile each change carries out; the rest by file.
   const byTile = new Map<string, ViewChange[]>();
   for (const data of loaded as CommitView[]) {
@@ -766,6 +819,152 @@ function renderPrepush(main: HTMLElement): void {
     d.appendChild(body);
     main.appendChild(d);
   }
+}
+
+// ─────────────────────── the logical layout (IDEAS 22) ───────────────────────
+//
+// His direction (2026-12-12): a switch in the view's header, by file or
+// logical; the logical one in columns by dependency, with arrows. The
+// relations are the agent's `uses` and the analysis tiles' links (src/flow.ts).
+
+function layoutSwitch(): HTMLElement {
+  const box = el("div", "layout-switch");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Layout of the changes");
+  const opt = (v: "files" | "logic", label: string, title: string) => {
+    const b = button(label, title, () => { state.layout = v; save(); renderMain(); }, `seg${state.layout === v ? " on" : ""}`);
+    b.setAttribute("aria-pressed", String(state.layout === v));
+    box.appendChild(b);
+  };
+  opt("files", "A–Z · by file", "Changes grouped by file, files in alphabetical order");
+  opt("logic", "Logical · arrows", "Changes in columns by dependency: what the others use on the left, arrows to what each change uses");
+  if (state.layout !== "logic") return box;
+  const wrap = el("div", "layout-tools");
+  wrap.appendChild(box);
+  wrap.appendChild(slider("Spacing", "Space between the columns and the cards, room for the arrows", "flowGap", 40, 480));
+  return wrap;
+}
+
+/** The analysis tiles' links, by tile id. */
+function tileLinks(): Map<string, { to: string; label?: string }[]> {
+  const m = new Map<string, { to: string; label?: string }[]>();
+  const walkTile = (t: ViewTile) => { if (t.id && t.links.length) m.set(t.id, t.links); t.tiles.forEach(walkTile); };
+  const walkGroup = (g: ViewGroup) => { g.tiles.forEach(walkTile); g.groups.forEach(walkGroup); };
+  lens?.groups.forEach(walkGroup);
+  return m;
+}
+
+function flowEl(changes: ViewChange[], withCommit: boolean): HTMLElement {
+  const wrap = el("div", "flow");
+  const flow = flowLayout(changes.map((c) => ({ id: c.id, sha: c.sha, path: c.path, symbol: c.symbol, uses: c.uses, tile: c.tile })), tileLinks());
+  const byId = new Map(changes.map((c) => [c.id, c]));
+  if (!flow.edges.length) {
+    wrap.appendChild(el("p", "muted flow-empty",
+      "No relations between these changes yet: the agent writes them as 'uses' on each change (the pre-commit file and the commit notes), or they come from the analysis tiles' links. Shown without arrows."));
+  } else {
+    wrap.appendChild(el("p", "label flow-hint", "Left: what the other changes use · an arrow points from a change to what it uses · hover a change to see its arrows"));
+  }
+  if (flow.unresolved.length) wrap.appendChild(el("p", "warn", `'uses' that name no change here: ${flow.unresolved.join("; ")}`));
+  if (flow.columns.length) {
+    const cols = el("div", "flow-cols");
+    for (const col of flow.columns) {
+      const c = el("div", "flow-col");
+      for (const id of col) c.appendChild(changeEl(byId.get(id)!, withCommit));
+      cols.appendChild(c);
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.classList.add("flow-arrows");
+    cols.appendChild(svg);
+    wrap.appendChild(cols);
+    const draw = () => drawArrows(cols, svg, flow.edges);
+    requestAnimationFrame(draw);
+    // Tiles open and close, the tab is resized, the spacing slider moves: the arrows follow.
+    new ResizeObserver(draw).observe(cols);
+    const again = () => (cols.isConnected ? requestAnimationFrame(draw) : window.removeEventListener("flow-redraw", again));
+    window.addEventListener("flow-redraw", again);
+    cols.addEventListener("mouseover", (e) => highlight(svg, (e.target as HTMLElement).closest<HTMLElement>(".tile.change")?.dataset.id));
+    cols.addEventListener("mouseleave", () => highlight(svg, undefined));
+  }
+  if (flow.loose.length) {
+    const d = el("details", "group depth-0 flow-loose");
+    d.open = true;
+    const s = el("summary");
+    s.appendChild(el("span", "g-title", flow.edges.length ? "Not related to the other changes" : "Changes"));
+    s.appendChild(el("span", "count", String(flow.loose.length)));
+    d.appendChild(s);
+    const grid = el("div", "grid");
+    for (const id of flow.loose) grid.appendChild(changeEl(byId.get(id)!, withCommit));
+    d.appendChild(grid);
+    wrap.appendChild(d);
+  }
+  return wrap;
+}
+
+function drawArrows(cols: HTMLElement, svg: SVGSVGElement, edges: FlowEdge[]): void {
+  if (!cols.isConnected) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const base = cols.getBoundingClientRect();
+  svg.setAttribute("width", String(cols.scrollWidth));
+  svg.setAttribute("height", String(cols.scrollHeight));
+  svg.replaceChildren();
+  const defs = document.createElementNS(NS, "defs");
+  const marker = document.createElementNS(NS, "marker");
+  marker.setAttribute("id", "flow-head");
+  marker.setAttribute("viewBox", "0 0 10 10");
+  marker.setAttribute("refX", "9"); marker.setAttribute("refY", "5");
+  marker.setAttribute("markerWidth", "8"); marker.setAttribute("markerHeight", "8");
+  marker.setAttribute("orient", "auto-start-reverse");
+  const tip = document.createElementNS(NS, "path");
+  tip.setAttribute("d", "M0,0 L10,5 L0,10 z");
+  tip.setAttribute("class", "flow-tip");
+  marker.appendChild(tip);
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+  const tiles = new Map(Array.from(cols.querySelectorAll<HTMLElement>(".tile.change")).map((t) => [t.dataset.id ?? "", t.getBoundingClientRect()]));
+  // Each card's arrows leave and arrive spread along its edge, ordered by
+  // where the other end is — not all from one point (his screenshot).
+  const ends = (side: "from" | "to") => {
+    const at = new Map<string, number>();
+    const by = new Map<string, FlowEdge[]>();
+    for (const e of edges) by.set(e[side], [...(by.get(e[side]) ?? []), e]);
+    for (const [id, list] of by) {
+      const r = tiles.get(id);
+      if (!r) continue;
+      const other = side === "from" ? "to" : "from";
+      list.sort((x, y) => (tiles.get(x[other])?.top ?? 0) - (tiles.get(y[other])?.top ?? 0));
+      const top = Math.min(18, r.height / 2), span = Math.max(0, Math.min(r.height - 2 * top, 26 * (list.length - 1)));
+      list.forEach((e, i) => at.set(`${e.from}\u0000${e.to}`, r.top - base.top + top + (list.length > 1 ? (span * i) / (list.length - 1) : 0)));
+    }
+    return at;
+  };
+  const outY = ends("from"), inY = ends("to");
+  for (const e of edges) {
+    const ra = tiles.get(e.from), rb = tiles.get(e.to);
+    if (!ra || !rb) continue;
+    const k = `${e.from}\u0000${e.to}`;
+    const x1 = ra.left - base.left + cols.scrollLeft, y1 = outY.get(k)!;
+    const x2 = rb.right - base.left + cols.scrollLeft, y2 = inY.get(k)!;
+    const bend = Math.max(30, Math.abs(x1 - x2) / 2);
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "flow-edge");
+    g.dataset.from = e.from; g.dataset.to = e.to;
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", `M${x1},${y1} C${x1 - bend},${y1} ${x2 + bend},${y2} ${x2},${y2}`);
+    p.setAttribute("marker-end", "url(#flow-head)");
+    g.appendChild(p);
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", String((x1 + x2) / 2));
+    t.setAttribute("y", String((y1 + y2) / 2 - 4));
+    t.setAttribute("text-anchor", "middle");
+    t.textContent = e.label;
+    g.appendChild(t);
+    svg.appendChild(g);
+  }
+}
+
+function highlight(svg: SVGSVGElement, id: string | undefined): void {
+  svg.classList.toggle("focus", !!id);
+  svg.querySelectorAll<SVGGElement>(".flow-edge").forEach((g) => g.classList.toggle("hl", !!id && (g.dataset.from === id || g.dataset.to === id)));
 }
 
 /**

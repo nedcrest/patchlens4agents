@@ -7,6 +7,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { parse as parseYaml, stringify } from "yaml";
+import { parseUses, type Use } from "./flow";
 import type { SymbolChange } from "./git";
 
 export interface NoteChange {
@@ -19,6 +20,9 @@ export interface NoteChange {
   why: string;
   /** The analysis tile this change carries out. */
   tile?: string;
+  /** Other changes this one uses (calls, reads, imports) — drawn as arrows in
+   *  the tab's logical layout. A symbol, `path`, or `path#symbol`. */
+  uses?: Use[];
 }
 
 export interface CommitNote {
@@ -49,7 +53,7 @@ export function parseNote(text: string): { note?: CommitNote; problems: string[]
     changes.push({
       path: o.path, symbol: typeof o.symbol === "string" ? o.symbol : undefined, kind,
       added: Number(o.added) || 0, removed: Number(o.removed) || 0,
-      why: str(o.why), tile: typeof o.tile === "string" ? o.tile : undefined,
+      why: str(o.why), tile: typeof o.tile === "string" ? o.tile : undefined, uses: parseUses(o.uses),
     });
   }
   return { note: { version: 1, commit: raw.commit, repo: str(raw.repo), subject: str(raw.subject), why: str(raw.why), changes }, problems };
@@ -77,7 +81,7 @@ export function buildNote(commit: string, repo: string, subject: string, changes
     version: 1, commit, repo, subject, why: old?.why ?? "",
     changes: changes.map((c) => ({
       path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed,
-      why: kept.get(key(c))?.why ?? "", tile: kept.get(key(c))?.tile,
+      why: kept.get(key(c))?.why ?? "", tile: kept.get(key(c))?.tile, uses: kept.get(key(c))?.uses,
     })),
   };
 }
@@ -85,7 +89,8 @@ export function buildNote(commit: string, repo: string, subject: string, changes
 export function noteText(note: CommitNote): string {
   const clean = { ...note, changes: note.changes.map((c) => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined))) };
   return `# What this commit did and why. Git filled in the changes; write 'why' for the
-# commit and for each change, and 'tile' when a change carries out an analysis tile.
+# commit and for each change, 'tile' when a change carries out an analysis tile,
+# and 'uses' when it calls or reads another change here (arrows in the tab).
 ${stringify(clean, { lineWidth: 0 })}`;
 }
 
