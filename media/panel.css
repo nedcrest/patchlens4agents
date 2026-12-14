@@ -317,3 +317,14 @@ details.group > summary .chip.link { margin-left: auto; }
 .flow-arrows.focus .flow-edge.hl path { stroke-width: 2.6; opacity: 1; }
 .layout-tools { float: right; display: flex; align-items: center; gap: 14px; margin: 0 0 6px 12px; }
 .layout-tools .layout-switch { float: none; margin: 0; }
+
+/* dbt lineage (IDEAS 23): compact model cards, upstream left. */
+.lineage .layout-tools { float: none; justify-content: flex-end; margin: 0 0 2px; }
+.lineage-cols { gap: var(--lineGap, 70px); }
+.lineage-col { width: 200px; gap: var(--lineRowGap, 18px); }
+.lnode { border: 1px solid hsl(var(--hue, 210) 45% 50% / .7); border-left: 4px solid hsl(var(--hue, 210) 60% 55%);
+  border-radius: 6px; padding: 6px 9px; background: var(--vscode-editor-background); cursor: pointer; }
+.lnode:hover, .lnode:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.lnode.sel { box-shadow: 0 0 0 2px var(--vscode-focusBorder); }
+.lnode-title { font-weight: 600; overflow-wrap: anywhere; }
+.lineage-loose .lnode { display: inline-block; margin: 2px 4px; }

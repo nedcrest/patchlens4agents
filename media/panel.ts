@@ -12,6 +12,7 @@
 import type { CodeReply, CommitView, Entry, ToHost, ToTab, Touched, ViewChange, ViewCommit, ViewGroup, ViewLens, ViewTile } from "../src/messages";
 import type { OutlineNode } from "../src/resolve/symbols";
 import { flowLayout, type FlowEdge } from "../src/flow";
+import type { Lineage } from "../src/lineage";
 
 declare function acquireVsCodeApi(): {
   postMessage(m: unknown): void;
@@ -29,6 +30,8 @@ interface State {
   layout: "files" | "logic";
   /** Logical layout: the space between columns, in pixels (his ask: it was all bunched up). */
   flowGap: number;
+  /** dbt lineage: the same, its own — the graph is wider and its cards smaller. */
+  lineGap: number;
   /** Tree text size as a multiple of the UI text. */
   treeScale: number;
   /** The tile looked at last, marked in both views. */
@@ -49,7 +52,7 @@ const vscode = acquireVsCodeApi();
 /** Every message to the extension goes through here, typed. */
 const send = (m: ToHost) => vscode.postMessage(m);
 const state: State = {
-  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false, layout: "files", flowGap: 160, 
+  open: [], code: [], groups: {}, filter: "", treeOpen: [], treeOnly: false, treeSeed: "", treeHidden: false, selected: "", tileW: 340, treeW: 460, treeScale: 1.5, view: "analysis", drawer: "", drawerH: 340, messageOpen: true, commitsOpen: false, layout: "files", flowGap: 160, lineGap: 70, 
   ...(vscode.getState() ?? {}),
 };
 const save = () => vscode.setState(state);
@@ -81,7 +84,7 @@ function htmlEl(tag: "div" | "span" | "p" | "li", cls: string, html: string): HT
 }
 
 /** A width slider bound to a CSS variable; the value is remembered. */
-function slider(label: string, title: string, key: "tileW" | "treeW" | "treeScale" | "flowGap", min: number, max: number, step = 10): HTMLElement {
+function slider(label: string, title: string, key: "tileW" | "treeW" | "treeScale" | "flowGap" | "lineGap", min: number, max: number, step = 10): HTMLElement {
   const box = el("label", "slider");
   box.title = title;
   const input = el("input");
@@ -107,6 +110,9 @@ function applyWidths(): void {
   document.documentElement.style.setProperty("--flowGap", `${g}px`);
   // Rows open up with the columns, less: arrows run sideways more than down.
   document.documentElement.style.setProperty("--flowRowGap", `${Math.round(Math.max(12, g / 4))}px`);
+  const lg = state.lineGap ?? 70;
+  document.documentElement.style.setProperty("--lineGap", `${lg}px`);
+  document.documentElement.style.setProperty("--lineRowGap", `${Math.round(Math.max(10, lg / 4))}px`);
   window.dispatchEvent(new Event("flow-redraw"));
 }
 applyWidths();
@@ -262,6 +268,7 @@ function renderMain(): void {
     main.appendChild(box);
   }
 
+  if (lens.lineage) main.appendChild(lineageEl(lens.lineage));
   lens.groups.forEach((g, i) => main.appendChild(groupEl(g, 0, HUES[i % HUES.length])));
   applyFilter();
   window.scrollTo(0, scroll);
@@ -900,7 +907,10 @@ function flowEl(changes: ViewChange[], withCommit: boolean): HTMLElement {
   return wrap;
 }
 
-function drawArrows(cols: HTMLElement, svg: SVGSVGElement, edges: FlowEdge[]): void {
+/** Arrows from each edge's `from` card (its left side) to its `to` card (its
+ *  right side). `headAtStart`: the tip sits at `from` instead — the lineage
+ *  draws downstream → upstream that way, so the arrow reads upstream → downstream. */
+function drawArrows(cols: HTMLElement, svg: SVGSVGElement, edges: FlowEdge[], cards = ".tile.change", headAtStart = false): void {
   if (!cols.isConnected) return;
   const NS = "http://www.w3.org/2000/svg";
   const base = cols.getBoundingClientRect();
@@ -920,7 +930,7 @@ function drawArrows(cols: HTMLElement, svg: SVGSVGElement, edges: FlowEdge[]): v
   marker.appendChild(tip);
   defs.appendChild(marker);
   svg.appendChild(defs);
-  const tiles = new Map(Array.from(cols.querySelectorAll<HTMLElement>(".tile.change")).map((t) => [t.dataset.id ?? "", t.getBoundingClientRect()]));
+  const tiles = new Map(Array.from(cols.querySelectorAll<HTMLElement>(cards)).map((t) => [t.dataset.id ?? "", t.getBoundingClientRect()]));
   // Each card's arrows leave and arrive spread along its edge, ordered by
   // where the other end is — not all from one point (his screenshot).
   const ends = (side: "from" | "to") => {
@@ -950,7 +960,7 @@ function drawArrows(cols: HTMLElement, svg: SVGSVGElement, edges: FlowEdge[]): v
     g.dataset.from = e.from; g.dataset.to = e.to;
     const p = document.createElementNS(NS, "path");
     p.setAttribute("d", `M${x1},${y1} C${x1 - bend},${y1} ${x2 + bend},${y2} ${x2},${y2}`);
-    p.setAttribute("marker-end", "url(#flow-head)");
+    p.setAttribute(headAtStart ? "marker-start" : "marker-end", "url(#flow-head)");
     g.appendChild(p);
     const t = document.createElementNS(NS, "text");
     t.setAttribute("x", String((x1 + x2) / 2));
@@ -960,6 +970,68 @@ function drawArrows(cols: HTMLElement, svg: SVGSVGElement, edges: FlowEdge[]): v
     g.appendChild(t);
     svg.appendChild(g);
   }
+}
+
+/**
+ * The dbt models the lens names, as dbt docs draw lineage (IDEAS 23): upstream
+ * on the left, an arrow to each model built from it. Arrows come from ref() in
+ * those models and from the agent's links between them — nothing beyond the
+ * lens. A click on a model goes to its tile.
+ */
+function lineageEl(l: Lineage): HTMLElement {
+  const d = el("details", "group depth-0 lineage");
+  d.open = state.groups.__lineage ?? true;
+  d.addEventListener("toggle", () => { state.groups.__lineage = d.open; save(); if (d.open) window.dispatchEvent(new Event("flow-redraw")); });
+  const s = el("summary");
+  s.appendChild(el("span", "g-title", "dbt lineage"));
+  s.appendChild(el("span", "count", String(l.nodes.length)));
+  s.appendChild(el("span", "g-summary", "Upstream on the left. Arrows: ref() in the models on this lens, and the agent's links. A model opens its tile."));
+  d.appendChild(s);
+  const body = el("div", "group-body");
+  const tools = el("div", "layout-tools");
+  tools.appendChild(slider("Spacing", "Space between the columns, room for the arrows", "lineGap", 30, 400));
+  body.appendChild(tools);
+  const byModel = new Map(l.nodes.map((n) => [n.model, n]));
+  const node = (model: string) => {
+    const n = byModel.get(model)!;
+    const b = el("div", `lnode${state.selected === n.tile ? " sel" : ""}`);
+    b.dataset.id = model;
+    b.style.setProperty("--hue", String(HUES[n.group % HUES.length]));
+    b.tabIndex = 0;
+    b.title = `Go to the tile: ${n.title}`;
+    b.appendChild(el("div", "lnode-title", n.title));
+    if (n.title !== model) b.appendChild(el("div", "where", model));
+    const go = () => goTo(n.tile);
+    b.addEventListener("click", go);
+    b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    return b;
+  };
+  const cols = el("div", "flow-cols lineage-cols");
+  for (const col of l.columns) {
+    const c = el("div", "flow-col lineage-col");
+    col.forEach((m) => c.appendChild(node(m)));
+    cols.appendChild(c);
+  }
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("flow-arrows");
+  cols.appendChild(svg);
+  body.appendChild(cols);
+  // Drawn downstream → upstream with the tip at the start: the arrow reads left to right.
+  const edges = l.edges.map((e) => ({ from: e.to, to: e.from, label: e.via === "ref" ? "" : e.label }));
+  const draw = () => { if (d.open) drawArrows(cols, svg, edges, ".lnode", true); };
+  requestAnimationFrame(draw);
+  new ResizeObserver(draw).observe(cols);
+  const again = () => (cols.isConnected ? requestAnimationFrame(draw) : window.removeEventListener("flow-redraw", again));
+  window.addEventListener("flow-redraw", again);
+  cols.addEventListener("mouseover", (e) => highlight(svg, (e.target as HTMLElement).closest<HTMLElement>(".lnode")?.dataset.id));
+  cols.addEventListener("mouseleave", () => highlight(svg, undefined));
+  if (l.loose.length) {
+    const p = el("p", "muted lineage-loose", "Not connected to the others on this lens: ");
+    l.loose.forEach((m, i) => { if (i) p.append(", "); p.appendChild(node(m)); });
+    body.appendChild(p);
+  }
+  d.appendChild(body);
+  return d;
 }
 
 function highlight(svg: SVGSVGElement, id: string | undefined): void {

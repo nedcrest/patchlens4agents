@@ -86,8 +86,17 @@ export function flowLayout(nodes: FlowNode[], tileLinks: Map<string, { to: strin
       for (const b of nodes) if (b.tile === l.to) add(a.id, b.id, l.label ?? "uses");
     }
   }
-  // Depth: what a change uses stands to its left. A cycle stops at the node
-  // already on the path.
+  const { columns, loose } = layers(nodes.map((n) => n.id), edges);
+  return { columns, loose, edges, unresolved };
+}
+
+/**
+ * Columns for a graph: every edge's `to` stands left of its `from`. Nodes in
+ * no edge are `loose`. A cycle stops at the node already on the path; one
+ * barycentre pass orders each column against crossings. Shared with the dbt
+ * lineage (src/lineage.ts).
+ */
+export function layers(ids: string[], edges: { from: string; to: string }[]): { columns: string[][]; loose: string[] } {
   const out = new Map<string, string[]>();
   for (const e of edges) out.set(e.from, [...(out.get(e.from) ?? []), e.to]);
   const depth = new Map<string, number>();
@@ -103,12 +112,11 @@ export function flowLayout(nodes: FlowNode[], tileLinks: Map<string, { to: strin
   };
   const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
   const columns: string[][] = [];
-  for (const n of nodes) {
-    if (!linked.has(n.id)) continue;
-    const d = visit(n.id, new Set());
-    (columns[d] ??= []).push(n.id);
+  for (const id of ids) {
+    if (!linked.has(id)) continue;
+    const d = visit(id, new Set());
+    (columns[d] ??= []).push(id);
   }
-  // One pass against crossings: each column ordered by where its targets sit.
   const pos = new Map<string, number>();
   columns.forEach((col, i) => {
     if (i > 0) {
@@ -117,5 +125,5 @@ export function flowLayout(nodes: FlowNode[], tileLinks: Map<string, { to: strin
     }
     col.forEach((id, k) => pos.set(id, k));
   });
-  return { columns: columns.filter(Boolean), loose: nodes.filter((n) => !linked.has(n.id)).map((n) => n.id), edges, unresolved };
+  return { columns: columns.filter(Boolean), loose: ids.filter((id) => !linked.has(id)) };
 }

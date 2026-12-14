@@ -14,6 +14,7 @@ import * as vscode from "vscode";
 import { parseLens, type Group, type Lens, type Tile } from "./lens";
 import { escapeHtml, highlight } from "./highlight";
 import { dbtFile } from "./resolve/dbt";
+import { lineageTiles, readLineage } from "./lineage";
 import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
 import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
@@ -146,6 +147,7 @@ export class LensPanel {
     this.panel.title = this.lens.task ? `${this.lens.task} · lens` : `Lens · ${this.lens.title}`;
     const view = this.view(this.lens);
     view.touched = await this.touched(this.lens);
+    view.lineage = await readLineage(this.base, lineageTiles(this.lens)).catch(() => undefined);
     view.commits = await this.commits(this.lens).catch(() => []);
     view.inputs = await readInputs(this.lensDir);
     void this.watchGit();

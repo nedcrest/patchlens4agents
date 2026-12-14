@@ -146,6 +146,10 @@ HTML templates, Markdown sections: `references/symbols.md`. A full real lens:
 - Links only where the flow is not obvious (calls across files, reads, feeds),
   with a label. Ids only on tiles something links to.
 - Proposed tiles: `change.why` always — the sentence a reviewer needs.
+- dbt: every model of the chain gets its own tile (`dbt: <model>`), and the tab
+  draws them as a lineage graph — arrows only between models on the lens, so
+  a skipped middle model breaks the chain. Which models, CTEs, macros,
+  sources, a model name used twice: `references/dbt.md`.
 - Paths start at the folder that holds `.analysis`: with `~/src/.analysis`,
   `billing/jobs/x.py`; with `<repo>/.analysis`, `dags/x.py`.
 - English, technical, like CONTEXT.md.

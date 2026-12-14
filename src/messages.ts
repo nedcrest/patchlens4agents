@@ -7,6 +7,7 @@
 
 import type { OutlineNode } from "./resolve/symbols";
 import type { Input } from "./inputs";
+import type { Lineage } from "./lineage";
 export type { Input } from "./inputs";
 
 /** What the tab draws. Markdown is already HTML; nothing here is code yet. */
@@ -34,6 +35,8 @@ export interface ViewLens {
   stages: Stages;
   /** His comments to the agent, with their state and the agent's replies. */
   inputs: Input[];
+  /** The dbt models the tiles name, as a left-to-right graph; absent with fewer than two related. */
+  lineage?: Lineage;
 }
 
 export interface Entry { name: string; dir: boolean }

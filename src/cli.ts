@@ -13,6 +13,7 @@
 // Output is for an agent to read: problems first, one line per item, no colour
 // unless the output is a terminal.
 
+import { lineageTiles, readLineage, type Lineage } from "./lineage";
 import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { promisify } from "node:util";
@@ -184,12 +185,16 @@ async function checkOne(file: string): Promise<number> {
   problems.push(...notes.problems);
   warnings.push(...notes.warnings);
 
+  // 4. The dbt lineage the tab will draw: the agent reads it to see the graph matches what it found.
+  const lin = await readLineage(base, lineageTiles(lens)).catch(() => undefined);
+
   const groups = lens.groups.length;
   console.log(`${problems.length ? red("✗") : green("✓")} ${file}`);
   console.log(dim(`  base ${base} · ${lens.byId.size} tiles · ${groups} groups${notes.count ? ` · ${notes.count} commit note${notes.count === 1 ? "" : "s"}` : ""}`));
   for (const p of problems) console.log(`  ${red("✗")} ${p}`);
   for (const w of warnings) console.log(`  ${yellow("⚠")} ${w}`);
   for (const l of lines) console.log(`  ${green("✓")} ${l}`);
+  if (lin) console.log(lineageReport(lin));
   console.log(`  ${ok} resolved, ${problems.length} problem${problems.length === 1 ? "" : "s"}, ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`);
   return problems.length;
 }
@@ -736,3 +741,12 @@ main(process.argv.slice(2)).then(
   (code) => { process.exitCode = code; },
   (e) => { console.error(e instanceof Error ? e.stack : e); process.exitCode = 2; },
 );
+
+/** The dbt lineage as the tab will draw it, column by column. */
+export function lineageReport(l: Lineage): string {
+  const out = [dim(`  dbt lineage · ${l.nodes.length} models · ${l.edges.length} arrows (upstream first):`)];
+  l.columns.forEach((col, i) => out.push(dim(`    ${i + 1}. ${col.join(", ")}`)));
+  for (const e of l.edges) out.push(dim(`    ${e.from} → ${e.to}${e.via === "ref" ? "" : `  (${e.label}${e.via === "both" ? ", also ref" : ", link only"})`}`));
+  if (l.loose.length) out.push(dim(`    not connected: ${l.loose.join(", ")}`));
+  return out.join("\n");
+}

@@ -41,7 +41,7 @@ Each top-level group gets its own colour; everything inside inherits it.
 | `symbol` | | Dotted name inside the file — see `symbols.md`. |
 | `range` | | `"12-40"` or `{start: 12, end: 40}`, 1-based; only when no symbol fits. |
 | *(neither)* | | `path` with no `symbol` and no `range` is the whole file — fine for a small file or a page template. |
-| `dbt` | | A dbt model / seed / snapshot / macro by name, instead of `path`. |
+| `dbt` | | A dbt model / seed / snapshot / macro by name, instead of `path`. Models (`dbt:`, or a `path` under `models/`) form the dbt lineage graph in the tab: `ref()` between models on the lens, plus links between their tiles. |
 | `status` | | `context` (default), `proposed`, `changed`. |
 | `change` | | For `proposed`: `old` (omit for new code), `new`, `why`. |
 | `links` | | `[id]` or `[{to: id, label: feeds}]` — other tiles this leads to. |

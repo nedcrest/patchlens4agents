@@ -10,6 +10,7 @@ import { judge, readApprovals } from "../../src/approvals";
 import { headsOf, pushTarget } from "../../src/git";
 import { parseNote } from "../../src/commits";
 import MarkdownIt from "markdown-it";
+import { lineageTiles, readLineage } from "../../src/lineage";
 const lensFile = process.argv[2], out = process.argv[3];
 const base = path.resolve(path.dirname(lensFile), "../../..");
 const lens = parseLens(readFileSync(lensFile, "utf8"), lensFile);
@@ -79,5 +80,6 @@ list("");
   } catch { /* none */ }
   (view as any).stages = stages;
   (view as any).inputs = [];
+  (view as any).lineage = await readLineage(base, lineageTiles(lens));
   writeFileSync(out, "window.__DATA__ = " + JSON.stringify({ view, dirs, outs, commitViews, diffs }) + ";");
 })();
