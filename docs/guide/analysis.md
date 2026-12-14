@@ -1,0 +1,76 @@
+# Read a lens
+
+A lens is an agent's map of one task: the pieces of code that matter, in the
+order it would explain them, each with a sentence on why it matters. Open one
+from the PatchLens side panel; when an agent writes a new one, its tab opens by
+itself.
+
+![The lens of the tinyshop task: the extract on the right, the project tree on the left with touched files and functions coloured by group.](img/analysis.png)
+
+## Top to bottom
+
+- **The title and the timeline.** The task's id and title; under them a strip:
+  **Analysis**, then a button per commit, then **Pre-commit**, **Before push**
+  and **PR** when there is something there. The strip is on the
+  [Commits](commits.md) and [Approvals](approvals.md) pages explain it.
+- **In short** — the extract: the task, what was found, the plan. Three short
+  paragraphs, written last.
+- **Groups**, each with a title and a sentence on why it matters. Each group
+  has a colour; everything in it — its tiles and their places in the tree —
+  carries that colour.
+- **Tiles**: one per piece of code. The title, where it is (`tinyshop/pricing.py
+  › line_price`), and the caption. A proposed change has a dashed border and a
+  **PROPOSED** label.
+
+## A tile
+
+| Button | What it does |
+|---|---|
+| **Code** | Shows the code of that function, class, CTE or block inside the tile. **Hide code** puts it away. The line above the code says which lines they are and how they were found ("found by parsing" when PatchLens found them itself, or the language server's name). |
+| **Open in editor ↗** | Opens the file in a tab beside, scrolled to the block and highlighted. |
+| **Where ⌖** | Finds the tile in the project tree. |
+| **More** | On a tile with more to it (**More · 3 inside** when it holds tiles; **Less** closes it). Opens the details: a longer story, the proposed change as a diff with its reason, the tiles inside (methods of a class, CTEs of a model). |
+| **Comment** | On a proposed tile: see [Comment for the agent](comments.md). |
+
+![A tile opened to its code: line_price, lines 26–28 of tinyshop/pricing.py, highlighted; in the tree on the left, line_price is selected.](img/tile-code.png)
+
+![Open in editor: pricing.py in a tab beside the lens, lines 26–28 highlighted.](img/open-in-editor.png)
+
+## The project tree
+
+**Where it lives**, on the left, is the project as folders and files, and inside
+each file its classes, functions, CTEs. Everything the task touches is marked:
+a dot in its group's colour, and `proposed` beside what the agent wants to
+change. A folder carries the dots of everything inside it. Click a marked file
+or function to jump to its tile (again, to the next tile about it); **↗** beside
+an item opens it in the editor.
+
+- **Only touched** hides everything the task does not touch.
+- **Collapse files**, **Collapse folders**, **Collapse untouched** fold the tree.
+- Drag the tree's right edge to make it wider or narrower; double-click it to
+  put it back.
+- **Tree text** makes the tree's text bigger or smaller; **Hide tree** gives the
+  tiles the whole width.
+
+## The bar above the tiles
+
+- **Filter tiles…** keeps only the tiles whose title, caption or place contains
+  what you type.
+- **Expand all** / **Collapse all** open or close every tile's details; **Collapse all** also closes the groups and the code panes.
+- **Tiles** sets how wide a tile is: wider tiles show more code without
+  scrolling.
+- **YAML** opens the lens file itself.
+
+## dbt: the lineage graph
+
+When the lens names dbt models (`dbt: stg_orders`), a **dbt lineage** graph
+stands above the groups, as dbt's own docs draw it: upstream on the left, an
+arrow to every model built from it. The arrows come from the `ref()`s in the
+models on the lens and from the agent's links between them; a link's label
+says what the agent wants you to notice ("read, not used"). Models the lens
+does not name are not drawn — the graph is the task's, not the project's.
+
+Hover a model to light up its arrows; click it to go to its tile. **Spacing**
+pulls the columns apart.
+
+![The dbt lineage graph of a made-up project, the tree hidden: stg_orders, stg_payments and stg_refunds feed int_order_payments; it feeds int_customer_orders and fct_orders, then dim_customers and customer_ltv. The arrow from stg_refunds is labelled "read, not used".](img/lineage.png)

@@ -1,0 +1,7 @@
+[book]
+title = "PatchLens for Agents — the guide"
+language = "en"
+src = "."
+
+[build]
+build-dir = "../../target/guide"

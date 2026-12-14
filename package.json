@@ -162,7 +162,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit -p .",
     "test": "node esbuild.mjs --tests && node --test dist-test/",
-    "package": "npm run typecheck && npm run build && vsce package --no-dependencies"
+    "package": "npm run typecheck && npm run build && vsce package --no-dependencies --no-rewrite-relative-links"
   },
   "devDependencies": {
     "@shikijs/langs": "^4.6.1",

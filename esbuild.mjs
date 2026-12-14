@@ -3,7 +3,7 @@
 // `node --test` can run them without a TypeScript loader.
 import * as esbuild from "esbuild";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const watch = process.argv.includes("--watch");
@@ -40,5 +40,7 @@ for (const t of targets) {
 }
 if (!tests) {
   mkdirSync("dist", { recursive: true });
+  // The CLI is run by name (~/.local/bin/patchlens → dist/patchlens.js): executable after every build.
+  if (!watch) chmodSync("dist/patchlens.js", 0o755);
   writeFileSync("dist/build.json", JSON.stringify({ build: BUILD }) + "\n");
 }

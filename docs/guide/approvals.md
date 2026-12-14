@@ -1,0 +1,70 @@
+# Approve a commit, a push, a pull request
+
+An agent that follows the PatchLens skill stops at three kinds of step:
+before every commit, before it pushes, and before it opens a pull request. Each
+time the tab shows exactly what it is about to do, and the agent waits — at no
+cost — until you press **Approve**. Then it checks the approval with
+`patchlens approved`, and goes on only if that says yes. If you do not answer
+within 30 minutes, it stops waiting and tells you which stage waits for you.
+
+When the agent waits for you, a line under the timeline says so: "The agent
+waits for your approval: the commit, …". The timeline's buttons say each
+stage's state: **Pre-commit** says **your approval**, **✓ approved** or **↻
+approve again**; **Before push** and **PR** say **your approval**,
+**approved** or **approval outdated**.
+
+## Pre-commit
+
+What the agent has staged, not committed yet: each change with its reason, the
+commit's reason on top, your comments under the changes, and **Approve
+commit**.
+
+![The Pre-commit view: "Staged, not committed yet" and the commit's reason; the Commit box "The agent waits for your approval" with Approve commit; the staged changes by file, each with its reason, and under apply_discount a comment with the agent's answer.](img/precommit.png)
+
+Approve when what you see is what should go in. Not happy? Leave a
+[comment](comments.md) instead: the agent answers, changes what it staged if
+needed, and asks again.
+
+When what is staged is not what the agent described — a file staged after it
+wrote its reasons, or a change in another repository of the task — there is no
+**Approve commit**: a warning stands in its place and names the difference.
+Ask the agent to run `patchlens precommit` again; then approve.
+
+## Before push
+
+Every commit of the task that is not pushed yet, with all their changes, where
+the push goes (`branch → origin/branch`), and **Approve push**. Changes that
+do not carry out any tile of the analysis stand under **Not linked to an
+analysis tile** — worth a second look: they were not in the plan you read.
+
+![Before push: "1 commit not pushed", the Push box with the branch and its upstream, the commit d47354b, and Approve push; below, its three changes under "Not linked to an analysis tile".](img/before-push.png)
+
+## The pull request
+
+The title and text the agent drafted for the pull request, as a reviewer will
+read them, and **Approve PR (draft)**. The agent opens it as a **draft** and
+never marks it ready or merges it — that stays yours.
+
+![The PR view, scrolled down: the PR text's sections What changes, Tests and For the reviewer, and under them Approve PR (draft).](img/pr.png)
+
+## When an approval stops holding
+
+An approval is for exactly what you saw:
+
+- a **commit** approval: what was staged and the commit it would go on top of;
+- a **push** approval: the commits it would push;
+- a **PR** approval: the text word for word, and the commits as they were.
+
+Anything different afterwards — one more line staged, a new commit, an edited
+sentence in the PR text — and the approval is **outdated**: the agent cannot
+go on until you look again. That is on purpose. The stage's box says what
+changed — for example, which commit the repository moved to since.
+
+## What PatchLens can and cannot enforce
+
+Approvals are small files next to the lens. PatchLens checks them carefully —
+against the staging, the commits and the text — but a program that ignores
+the skill could write one itself, as it could run `git push` without asking.
+The skill forbids both in plain words; PatchLens shows you every step and
+makes skipping one visible, but it is not a lock. Keep your usual protections
+(branch protection, reviews) where they matter.

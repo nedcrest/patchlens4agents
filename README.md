@@ -1,13 +1,78 @@
 # PatchLens for Agents
 
-A lens on one task: what an agent read, what it proposes, and (soon) what each
-commit changed and why — drawn as tiles in a VS Code tab. Each tile names code
-by path and symbol and opens it: inline, behind a toggle, or in the editor,
-scrolled and highlighted.
+**PatchLens** shows what an AI coding agent did on one task, in a VS Code tab:
+what it read, what it found, what it proposes, and then what each commit
+changed and why. And it keeps the agent from committing, pushing or opening a
+pull request until you have looked and pressed **Approve**.
 
-An agent writes the lens as JSON into `.analysis/<TASK-ID>-<slug>/lens/` beside
-the repositories it works on; the extension finds it and draws it. The format is
-`schema/lens.schema.json`.
+![The lens of a small task in VS Code: the extract on the right, the code the task touches as coloured tiles in groups, and on the left the project tree with every touched file and function marked in its group's colour. Above, the task's timeline: Analysis, two commits, Pre-commit, Before push, PR.](docs/guide/img/analysis.png)
 
-Early work. Python, SQL / dbt / Jinja, Kotlin and YAML are resolved without a
-language server; anything with one is resolved through it.
+It exists because its author works on codebases too big to hold in his head (many
+repositories, dbt models, Kotlin DSLs), and reads an agent's analysis far
+better as a map than as pages of prose. The agent already knows where
+everything is; PatchLens makes it draw that, and lets you check each piece
+against the code with one click.
+
+**New here? Read [the guide](docs/guide/README.md).** It covers installing,
+reading a lens, what an agent does with it, your comments, and the commit,
+push and PR approvals. (With [mdBook](https://rust-lang.github.io/mdBook/)
+installed, `mdbook serve docs/guide` shows it as a book.)
+
+## How it works
+
+1. **The agent writes a lens**: a YAML file in `.analysis/<TASK-ID>-<slug>/lens/`
+   beside your repositories, while it reads the code. Each tile names a piece of
+   code by file and symbol (`pricing.py` › `line_price`, a SQL CTE, a dbt model,
+   a Kotlin DSL block) and says in a sentence why it matters to the task.
+2. **PatchLens draws it**: groups in the order the agent would explain them, the
+   code behind a toggle, a project tree with everything the task touches
+   marked, a dbt lineage graph when the task is about dbt models.
+3. **You comment**, on a proposed change or on a staged one; the agent reads
+   your comments before its next step and answers under them.
+4. **Before every commit, push and pull request the agent stops**, and the tab
+   shows what it is about to do, each change with the reason for it. You press
+   **Approve**; only then does `patchlens approved` let the agent go on. An
+   approval holds for exactly what you saw: stage one more line, and it is
+   stale.
+
+PatchLens is a viewer, not a code scanner: it shows what the agent found and
+never searches or indexes your code itself.
+
+## What's in this repository
+
+- **The VS Code extension** (`src/`, `media/`): the lens tab, the side panel, the
+  approvals.
+- **The `patchlens` CLI** (`src/cli.ts`): what an agent runs — `init`, `check`,
+  `precommit`, `note-commit`, `wait`, `approved`, `pr-draft` and more.
+- **The agent skill** (`skill/lens/`): the instructions an agent (Claude Code,
+  or any agent that reads a skill file) follows to write a lens and to stop at
+  every approval.
+- **The lens format** (`schema/lens.schema.json`).
+
+## Install
+
+From source. Built and used on Linux; other systems are untested:
+
+```bash
+npm install
+npm run package                                   # builds patchlens4agents-0.0.1.vsix
+code --install-extension patchlens4agents-0.0.1.vsix
+mkdir -p ~/.local/bin ~/.claude/skills
+ln -s "$PWD/dist/patchlens.js" ~/.local/bin/patchlens   # the CLI for agents (~/.local/bin on PATH)
+ln -s "$PWD/skill/lens" ~/.claude/skills/lens            # the skill, for Claude Code
+```
+
+Details, and what to do when there is no `.analysis` folder yet:
+[Install and first run](docs/guide/install.md).
+
+## Status
+
+Used daily by its author since early December 2026. Not on the Marketplace yet.
+Symbols are found without a language server in Python, SQL / Jinja / dbt,
+Kotlin and other brace languages, Rust, YAML, TOML, HTML templates and
+Markdown; where VS Code has a language server, it is asked first.
+
+**Built with AI.** PatchLens was built by one person working with Claude: he
+decided, designed and tested it on his own tasks; Claude planned and wrote the
+code, the tests and these docs, and audited its own work. Every commit of
+PatchLens itself went through PatchLens's own approvals.
