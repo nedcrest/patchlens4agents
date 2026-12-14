@@ -447,3 +447,92 @@ test("markdown: a section by its heading or its start, code fences ignored", () 
   assert.equal(at(findSymbol(md, "markdown", "not a heading")), "none");
   assert.deepEqual(shape(outline(md, "markdown")).slice(0, 4), ["block Plan 1-16", "  block 1. Goal 3-4", "  block 3. Architecture and contracts 6-13", "    block 3.1 Seeds 7-11"]);
 });
+
+test("third audit R1/R3: a call is not a declaration; const bindings and $ names are; the shallowest wins", () => {
+  const ts = [
+    "function main() { return compute(2); }",           // 1
+    "const compute = (x: number) => {",                  // 2
+    "  return x * 2;",                                   // 3
+    "};",                                                // 4
+    "class Auth {",                                      // 5
+    "  async go() { await login(\"a\"); }",              // 6
+    "  async login(u: string): Promise<void> {",         // 7
+    "    return;",                                       // 8
+    "  }",                                               // 9
+    "}",                                                 // 10
+    "const $fetch = () => {",                            // 11
+    "};",                                                // 12
+  ].join("\n");
+  assert.equal(at(findSymbol(ts, "brace", "compute")), "2-4");
+  assert.equal(at(findSymbol(ts, "brace", "Auth.login")), "7-9");
+  assert.equal(at(findSymbol(ts, "brace", "$fetch")), "11-12");
+  const kt = ["class Session {", "  fun login() {", "  }", "}", "fun login() {", "  call()", "}"].join("\n");
+  assert.equal(at(findSymbol(kt, "kotlin", "login")), "5-7");
+  assert.equal(at(findSymbol(kt, "kotlin", "Session.login")), "2-3");
+});
+
+test("third audit R4: a Kotlin DSL label inside a block comment is not the block", () => {
+  const kt = ["/* table(\"orders\") { */", "report(\"weekly\") {", "  table(\"orders\") {", "    col(\"id\")", "  }", "}"].join("\n");
+  assert.equal(at(findSymbol(kt, "kotlin", '"orders"')), "3-5");
+});
+
+test("third audit R2/3.3: Python — not in docstrings, not keyword arguments, not method locals; multi-line decorators kept", () => {
+  const py = [
+    '"""Example:',                     // 1
+    "",                                // 2
+    "def handler(event):",             // 3
+    "    return 1",                    // 4
+    '"""',                             // 5
+    "client = Client(",                // 6
+    "    timeout=30,",                 // 7
+    ")",                               // 8
+    "class A:",                        // 9
+    "    def f(self):",                // 10
+    "        result = 1",              // 11
+    "@app.route(",                     // 12
+    '    "/x",',                       // 13
+    ")",                               // 14
+    "def handler(event):",             // 15
+    "    return 2",                    // 16
+  ].join("\n");
+  assert.equal(at(findSymbol(py, "python", "handler")), "12-16");
+  assert.equal(at(findSymbol(py, "python", "timeout")), "none");
+  assert.equal(at(findSymbol(py, "python", "A.result")), "none");
+  assert.equal(at(findSymbol(py, "python", "client")), "6-8");
+});
+
+test("third audit R5/C3: YAML — block-scalar text is not a key; outline ends from indentation", () => {
+  const y = [
+    "models:",                   // 1
+    "  - name: a",               // 2
+    "    description: |",        // 3
+    "      tests: run nightly",  // 4
+    "      - name: b",           // 5
+    "  - name: c",               // 6
+    "tests:",                    // 7
+    "  - x",                     // 8
+  ].join("\n");
+  assert.equal(at(findSymbol(y, "yaml", "tests")), "7-8");
+  assert.equal(at(findSymbol(y, "yaml", "models.b")), "none");
+  assert.equal(at(findSymbol(y, "yaml", "models.c")), "6-6");
+  assert.deepEqual(shape(outline(y, "yaml")), ["block models 1-6", "  item a 2-5", "  item c 6-6", "block tests 7-8"]);
+  const big = Array.from({ length: 40000 }, (_, i) => `k${i}:\n  v: ${i}`).join("\n");
+  const t0 = Date.now();
+  outline(big, "yaml");
+  assert.ok(Date.now() - t0 < 2000, `outline of 80k lines took ${Date.now() - t0} ms`);
+});
+
+test("third audit R6: TOML — array-of-arrays and triple-quoted text are not table headers", () => {
+  const t = ["[matrix]", "include = [", '  ["a", "b"],', '  ["c", "d"],', "]", "os = \"linux\"", 'doc = """', "[not.a.table]", '"""', "", "[next]", "x = 1"].join("\n");
+  assert.equal(at(findSymbol(t, "toml", "matrix")), "1-9");
+  assert.equal(at(findSymbol(t, "toml", "matrix.os")), "6-6");
+  assert.equal(at(findSymbol(t, "toml", "not.a.table")), "none");
+});
+
+test("brace mask: a regex literal after return/typeof/… is a regex, so its braces are not code", () => {
+  const ts = "function a(r: string) {\n  return /^\\s*(?:\\{|=>)[^;{=]*/.test(r);\n}\nfunction b() {}\n";
+  assert.equal(at(findSymbol(ts, "brace", "a")), "1-3");
+  assert.equal(at(findSymbol(ts, "brace", "b")), "4-4");
+  const div = "function c(x: number) {\n  const returned = 4;\n  return returned / 2 / x;\n}\n";
+  assert.equal(at(findSymbol(div, "brace", "c")), "1-4");
+});

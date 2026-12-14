@@ -117,27 +117,75 @@ const findPython: Finder = (lines, name, within, parentIndent): Hit | undefined 
   const def = new RegExp(`^(\\s*)(?:async\\s+)?(?:def|class)\\s+${n}${ID_END}`, "u");
   // `x = 1`, `x: int = 1`, and a bare annotation `name: str` (pydantic, dataclasses).
   const assign = new RegExp(`^(\\s*)${n}\\s*(?::[^=]*)?(?:=(?!=)|$)`, "u");
+  // Only lines that start as code: not inside a docstring or other triple-quoted
+  // string, not inside open brackets (a keyword argument `timeout=30,` of a call)
+  // — third audit, R2.
+  const codeLine = pythonCodeLines(lines, within);
+  // Assignments only at the body's own level: a local inside a method is not
+  // the class's attribute.
+  let body = Infinity;
+  for (let i = within.start; i <= within.end; i++) {
+    if (!codeLine[i - within.start] || blank(lines[i]) || /^\s*#/.test(lines[i])) continue;
+    const ind = indentOf(lines[i]);
+    if (ind > parentIndent) body = Math.min(body, ind);
+  }
   for (const re of [def, assign]) {
     // Every match, then the shallowest: a top-level `def run` beats a method
     // `run` above it, as the language server would have it.
     const hits: { line: number; indent: number }[] = [];
     for (let i = within.start; i <= within.end; i++) {
+      if (!codeLine[i - within.start]) continue;
       const m = re.exec(lines[i]);
       if (!m) continue;
       const indent = indentOf(m[1]);
-      if (indent > parentIndent) hits.push({ line: i, indent });
+      if (indent <= parentIndent) continue;
+      if (re === assign && indent !== body) continue;
+      hits.push({ line: i, indent });
     }
     if (!hits.length) continue;
     const top = Math.min(...hits.map((h) => h.indent));
     const level = hits.filter((h) => h.indent === top);
     // `@overload` stubs come first in the file; the implementation is the one meant.
     const pick = level.find((h) => !decorators(lines, h.line, h.indent, within.start).some((d) => /^\s*@(typing\.)?overload\b/.test(d))) ?? level[0];
-    let start = pick.line;
-    while (start > within.start && /^\s*@/.test(lines[start - 1]) && indentOf(lines[start - 1]) === pick.indent) start--;
-    return { start, end: pythonEnd(lines, pick.line, pick.indent, within.end), indent: pick.indent, decl: pick.line };
+    return { start: decoratedFrom(lines, pick.line, pick.indent, within.start), end: pythonEnd(lines, pick.line, pick.indent, within.end), indent: pick.indent, decl: pick.line };
   }
   return undefined;
 };
+
+/** For each line of `within`: does it start as code (not inside a string or open brackets)? */
+function pythonCodeLines(lines: string[], within: Block): boolean[] {
+  const out: boolean[] = [];
+  let st: PyState = { triple: "", depth: 0 };
+  for (let i = within.start; i <= within.end; i++) {
+    out.push(!st.triple && st.depth === 0);
+    st = scanPython(lines[i], st);
+  }
+  return out;
+}
+
+/** The first line of a definition with its decorators, also ones that span
+ *  lines (`@app.route(` … `)`) — third audit, 3.3. */
+function decoratedFrom(lines: string[], decl: number, indent: number, floor: number): number {
+  let start = decl;
+  for (;;) {
+    const k = start - 1;
+    if (k < floor) break;
+    if (/^\s*@/.test(lines[k]) && indentOf(lines[k]) === indent) { start = k; continue; }
+    // A decorator's last line: find its `@` above, and check its brackets close exactly here.
+    let at = -1;
+    for (let j = k; j >= floor && j >= k - 40; j--) {
+      if (/^\s*@/.test(lines[j]) && indentOf(lines[j]) === indent) { at = j; break; }
+      if (!blank(lines[j]) && indentOf(lines[j]) <= indent && !/^\s*[)\]}]/.test(lines[j])) break;
+    }
+    if (at < 0) break;
+    let st: PyState = { triple: "", depth: 0 };
+    let opened = false;
+    for (let x = at; x <= k; x++) { st = scanPython(lines[x], st); if (st.depth > 0) opened = true; }
+    if (!opened || st.depth !== 0 || st.triple) break;
+    start = at;
+  }
+  return start;
+}
 
 function decorators(lines: string[], decl: number, indent: number, floor: number): string[] {
   const out: string[] = [];
@@ -206,41 +254,73 @@ function tripleAfter(line: string, open: string): string {
 
 const findBrace: Finder = (lines, name, within, _indent, quoted): Hit | undefined => {
   const n = esc(name);
+  // Word edges that know `$` (JS names like `$fetch`); `\b` does not.
+  const B = "(?<![\\w$])", E = "(?![\\w$])";
   // A quoted name is a block label first: `table("orders") {`, not `val orders`.
   const label = new RegExp(`(?:"${n}"|'${n}')[^{}]*\\{`);
-  const quotedLabel = label;
-  const tries: RegExp[] = [
-    ...(quoted ? [label] : []),
-    // A declaration: `class X`, `fun X(`, `fun String.X(`, `val X`, `object X`, `function X(`.
-    new RegExp(`\\b(?:class|interface|object|fun|val|var|typealias|function|enum|struct|type|trait|def|func)\\s+(?:<[^>]*>\\s*)?(?:[\\w<>?,. ]+\\.)?${n}\\b`),
-    // A method in a class body: `  async login(…) {`, `public void login(…)`.
-    new RegExp(`^\\s*(?:(?:public|private|protected|internal|static|async|override|suspend|open|final|abstract)\\s+)*(?:[\\w<>\\[\\],.?]+\\s+)?${n}\\s*\\(`),
-    // A DSL block by its quoted label: `table("orders") {` — in the raw line.
-    quotedLabel,
-    // …or by a bare name: `orders {` — in the masked line, so not inside a string.
-    new RegExp(`\\b${n}\\b[^{}]*\\{`),
-  ];
+  // A declaration: `class X`, `fun X(`, `fun String.X(`, `val X`, `const X =`, `function X(`.
+  const declaration = new RegExp(`${B}(?:class|interface|object|fun|val|var|typealias|function|enum|struct|type|trait|def|func)\\s+(?:<[^>]*>\\s*)?(?:[\\w$<>?,. ]+\\.)?${n}${E}`);
+  // `const compute = (x) => {…}`, `let n: number = …` — the name itself, then `=` or `:`
+  // (not `for (const c of lens.commits)`).
+  const binding = new RegExp(`${B}(?:const|let)\\s+${n}${E}\\s*[=:]`);
+  // A method in a class body: `  async login(…) {`, `public void login(…)`. The
+  // word before the name is a modifier or a type — never `return`, `await`…:
+  // `return compute(2);` is a call (third audit, R1).
+  const method = new RegExp(`^\\s*(?:(?:public|private|protected|internal|static|async|override|suspend|open|final|abstract)\\s+)*(?:(?!(?:return|await|new|throw|yield|else|case|typeof|delete|in|of|do)\\s)[\\w$<>\\[\\],.?]+\\s+)?${n}\\s*\\(`);
+  // …or by a bare name: `orders {` — in the masked line, so not inside a string.
+  const bare = new RegExp(`${B}${n}${E}[^{}]*\\{`);
+  const tries: RegExp[] = [...(quoted ? [label] : []), declaration, binding, method, label, bare];
   const code = masked(lines, "c");
   for (const re of tries) {
     // Labels live in strings: search them on the raw line; declarations on
     // the masked one, so a declaration inside a string is not one.
     const isLabel = re === label;
+    const hits: { line: number; at: number; len: number; indent: number }[] = [];
     for (let i = within.start; i <= within.end; i++) {
-      const line = isLabel ? stripLineComment(lines[i]) : code[i];
+      const line = isLabel ? lines[i] : code[i];
       const m = re.exec(line);
       if (!m) continue;
-      let start = i;
-      while (start > within.start && /^\s*@/.test(lines[start - 1])) start--;
-      const end = braceEnd(code, i, m.index + m[0].length - (line[m.index + m[0].length - 1] === "{" ? 1 : 0), within.end);
-      return { start, end, indent: indentOf(lines[i]), decl: i };
+      // A label inside a comment: the masked line is blank there (R4).
+      if (isLabel && !code[i].slice(m.index, m.index + m[0].length).trim()) continue;
+      if (re === method && !opensBody(code, i, m.index + m[0].length - 1, within.end)) continue;
+      hits.push({ line: i, at: m.index, len: m[0].length, indent: indentOf(lines[i]) });
     }
+    if (!hits.length) continue;
+    // The shallowest, as a language server would pick: a top-level `fun login`
+    // over a method `login` above it (R3). First in the file among equals.
+    const top = Math.min(...hits.map((h) => h.indent));
+    const h = hits.find((x) => x.indent === top)!;
+    const line = isLabel ? lines[h.line] : code[h.line];
+    let start = h.line;
+    while (start > within.start && /^\s*@/.test(lines[start - 1])) start--;
+    const end = braceEnd(code, h.line, h.at + h.len - (line[h.at + h.len - 1] === "{" ? 1 : 0), within.end);
+    return { start, end, indent: h.indent, decl: h.line };
   }
   return undefined;
 };
 
-function stripLineComment(line: string): string {
-  const i = line.indexOf("//");
-  return i >= 0 && !/["'][^"']*\/\/[^"']*["']/.test(line) ? line.slice(0, i) : line;
+/** After a method's `(` at `col`: its parameters close, then a body opens —
+ *  `{`, `=>`, a `: Type {` or `throws X {`, maybe on the next line. A call
+ *  (`login("a")`, `login(x);`) does not. */
+function opensBody(code: string[], line: number, col: number, limit: number): boolean {
+  let depth = 0;
+  for (let i = line; i <= limit && i <= line + 30; i++) {
+    const s = code[i];
+    for (let j = i === line ? col : 0; j < s.length; j++) {
+      const c = s[j];
+      if (c === "(") depth++;
+      else if (c === ")") {
+        depth--;
+        if (depth === 0) {
+          // What follows the parameters, up to the body or a statement's end.
+          let rest = s.slice(j + 1);
+          for (let k = i + 1; k <= limit && k <= i + 3 && !/[{;]|=>/.test(rest); k++) rest += " " + code[k];
+          return /^\s*(?::[^;{=]*?|throws[^;{]*?)?\s*(?:\{|=>)/.test(rest);
+        }
+      }
+    }
+  }
+  return false;
 }
 
 function nextCode(lines: string[], from: number, limit: number): number | undefined {
@@ -338,9 +418,11 @@ function maskCode(lines: string[], family: Family): string[] {
       if (family === "c" && c3 === '"""') { multi = '"""'; fill(j, j + 3); j += 2; continue; }
       if (family === "c" && c === "`") { multi = "`"; fill(j, j + 1); continue; }
       // A JS/TS regex literal (/\{…\}/ holds braces): a "/" where a value may
-      // start — after ( , = : [ ! & | ? { } ; or at the line's start — not
-      // after a name or ")" (that is division).
-      if (family === "c" && c === "/" && /[(,=:[!&|?{};]|^$/.test(s.slice(0, j).trimEnd().slice(-1))) {
+      // start — after ( , = : [ ! & | ? { } ; or a keyword like `return`, or
+      // at the line's start — not after a name or ")" (that is division).
+      // `return /…{…/.test(r)` was division, and its brace ran the function on.
+      const before = s.slice(0, j).trimEnd();
+      if (family === "c" && c === "/" && (/[(,=:[!&|?{};]|^$/.test(before.slice(-1)) || /(?:^|[^\w$.])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/.test(before))) {
         const end = regexEnd(s, j);
         if (end > j) { fill(j, end + 1); j = end; continue; }
       }
@@ -553,25 +635,57 @@ function outlineRust(lines: string[]): OutlineNode[] {
 
 // ─────────────────────────────── YAML ───────────────────────────────
 
-/** `- name: X` list item (dbt schema files) or a `X:` key, as a block. */
+/** For each line: is it inside a `|` / `>` block scalar (text, not keys)?
+ *  `description: |` makes every deeper line below it text (third audit, R5). */
+function yamlText(lines: string[]): boolean[] {
+  const out: boolean[] = [];
+  let col = -1;   // the column of the key that opened a block scalar; -1 = none
+  for (const line of lines) {
+    if (col >= 0) {
+      if (blank(line) || indentOf(line) > col) { out.push(true); continue; }
+      col = -1;
+    }
+    out.push(false);
+    const m = /^(\s*)(-\s+)?[^\s#][^:#]*:\s*[|>][-+0-9]*\s*(?:#.*)?$/.exec(line);
+    if (m) col = m[1].length + (m[2]?.length ?? 0);
+  }
+  return out;
+}
+
+const yamlTextCache = new WeakMap<string[], boolean[]>();
+const textLines = (lines: string[]) => { let t = yamlTextCache.get(lines); if (!t) yamlTextCache.set(lines, (t = yamlText(lines))); return t; };
+
+/** Last line of the YAML block that starts at `i` with indent `indent`. */
+function yamlEnd(lines: string[], i: number, indent: number, limit: number): number {
+  let end = i;
+  for (let j = i + 1; j <= limit; j++) {
+    if (blank(lines[j]) || /^\s*#/.test(lines[j])) continue;
+    if (indentOf(lines[j]) <= indent) break;
+    end = j;
+  }
+  return end;
+}
+
+/** `- name: X` list item (dbt schema files) or a `X:` key, as a block — the
+ *  shallowest, never one inside a block scalar's text. */
 const findYaml: Finder = (lines, name, within, parentIndent): Hit | undefined => {
   const n = esc(name);
   const item = new RegExp(`^(\\s*)-\\s+name:\\s*["']?${n}["']?\\s*(?:#.*)?$`);
   const key = new RegExp(`^(\\s*)["']?${n}["']?\\s*:`);
+  const text = textLines(lines);
   for (const re of [item, key]) {
+    const hits: { line: number; indent: number }[] = [];
     for (let i = within.start; i <= within.end; i++) {
+      if (text[i]) continue;
       const m = re.exec(lines[i]);
       if (!m) continue;
       const indent = indentOf(m[1]);
-      if (indent <= parentIndent) continue;
-      let end = i;
-      for (let j = i + 1; j <= within.end; j++) {
-        if (blank(lines[j]) || /^\s*#/.test(lines[j])) continue;
-        if (indentOf(lines[j]) <= indent) break;
-        end = j;
-      }
-      return { start: i, end, indent, decl: i };
+      if (indent > parentIndent) hits.push({ line: i, indent });
     }
+    if (!hits.length) continue;
+    const top = Math.min(...hits.map((h) => h.indent));
+    const h = hits.find((x) => x.indent === top)!;
+    return { start: h.line, end: yamlEnd(lines, h.line, h.indent, within.end), indent: h.indent, decl: h.line };
   }
   return undefined;
 };
@@ -705,13 +819,17 @@ function outlineSql(raw: string[]): OutlineNode[] {
 
 function outlineYaml(lines: string[]): OutlineNode[] {
   const out: OutlineNode[] = [];
+  const text = textLines(lines);
   for (let i = 0; i < lines.length; i++) {
+    if (text[i]) continue;
     const item = /^(\s*)-\s+name:\s*["']?([\w.-]+)["']?/.exec(lines[i]);
     const key = !item && /^([\w.-]+)\s*:/.exec(lines[i]);
     if (!item && !key) continue;
     const name = item ? item[2] : (key as RegExpExecArray)[1];
-    const hit = findYaml(lines, name, { start: i, end: lines.length - 1 }, -1);
-    out.push({ name, kind: item ? "item" : "block", start: i, end: hit?.end ?? i, children: [] });
+    // The block's end straight from its own indent: searching by name from
+    // every key was quadratic (40k lines, 9 s) and found the wrong block for a
+    // key named like a later item (third audit, C3).
+    out.push({ name, kind: item ? "item" : "block", start: i, end: yamlEnd(lines, i, indentOf(lines[i]), lines.length - 1), children: [] });
   }
   return nestByRange(out);
 }
@@ -743,6 +861,33 @@ function nestByRange(
 const tomlHeader = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/;
 
 /**
+ * Each line's table header, if it is one: not a line inside a multi-line
+ * array (`include = [` … `["a","b"],` … `]`) or a `"""` string, which only
+ * look like headers (third audit, R6).
+ */
+function tomlHeaders(lines: string[]): (string | undefined)[] {
+  const out: (string | undefined)[] = [];
+  let depth = 0, triple = "";
+  for (const line of lines) {
+    const h = !triple && depth === 0 ? tomlHeader.exec(line) : null;
+    out.push(h ? h[1] : undefined);
+    if (h) continue;
+    let q = "";
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (triple) { if (line.startsWith(triple, i)) { triple = ""; i += 2; } continue; }
+      if (q) { if (c === "\\" && q === '"') i++; else if (c === q) q = ""; continue; }
+      if (c === "#") break;
+      if (line.startsWith('"""', i) || line.startsWith("'''", i)) { triple = line.slice(i, i + 3); i += 2; continue; }
+      if (c === '"' || c === "'") q = c;
+      else if (c === "[" || c === "{") depth++;
+      else if ((c === "]" || c === "}") && depth > 0) depth--;
+    }
+  }
+  return out;
+}
+
+/**
  * A table by its dotted name: `repos` is `[repos]` together with its
  * sub-tables (`[[repos.entries]]`), up to the next table that is not under it.
  * `repos.entries` is every `[[repos.entries]]` block. A key (`name = …`) is
@@ -750,11 +895,12 @@ const tomlHeader = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/;
  */
 function findToml(lines: string[], symbol: string): Block | undefined {
   const under = (t: string) => t === symbol || t.startsWith(symbol + ".");
+  const header = tomlHeaders(lines);
   let start = -1, end = -1;
   for (let i = 0; i < lines.length; i++) {
-    const m = tomlHeader.exec(lines[i]);
-    if (!m) continue;
-    if (under(m[1])) {
+    const t = header[i];
+    if (t === undefined) continue;
+    if (under(t)) {
       if (start < 0) start = i;
     } else if (start >= 0) {
       end = i - 1;
@@ -774,8 +920,7 @@ function findToml(lines: string[], symbol: string): Block | undefined {
   const re = new RegExp(`^\\s*["']?${esc(key)}["']?\\s*=`);
   let current = "";
   for (let i = 0; i < lines.length; i++) {
-    const h = tomlHeader.exec(lines[i]);
-    if (h) { current = h[1]; continue; }
+    if (header[i] !== undefined) { current = header[i]!; continue; }
     if (current === table && re.test(lines[i])) {
       let e = i;
       // A multi-line array, inline table or string value.
@@ -792,13 +937,14 @@ function findToml(lines: string[], symbol: string): Block | undefined {
 function outlineToml(lines: string[]): OutlineNode[] {
   const top: OutlineNode[] = [];
   const seen = new Map<string, OutlineNode>();
+  const header = tomlHeaders(lines);
   for (let i = 0; i < lines.length; i++) {
-    const m = tomlHeader.exec(lines[i]);
-    if (!m || seen.has(m[1])) continue;
-    const b = findToml(lines, m[1]);
-    const parts = m[1].split(".");
+    const t = header[i];
+    if (t === undefined || seen.has(t)) continue;
+    const b = findToml(lines, t);
+    const parts = t.split(".");
     const node: OutlineNode = { name: parts[parts.length - 1], kind: "block", start: i, end: b?.end ?? i, children: [] };
-    seen.set(m[1], node);
+    seen.set(t, node);
     const parent = seen.get(parts.slice(0, -1).join("."));
     (parent ? parent.children : top).push(node);
   }
