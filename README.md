@@ -76,3 +76,7 @@ Markdown; where VS Code has a language server, it is asked first.
 decided, designed and tested it on his own tasks; Claude planned and wrote the
 code, the tests and these docs, and audited its own work. Every commit of
 PatchLens itself went through PatchLens's own approvals.
+
+## Licence
+
+MIT OR Apache-2.0, at your option (`LICENSE-MIT`, `LICENSE-APACHE`).
