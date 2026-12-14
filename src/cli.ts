@@ -13,6 +13,7 @@
 // Output is for an agent to read: problems first, one line per item, no colour
 // unless the output is a terminal.
 
+import { dbtModels } from "./resolve/dbt";
 import { lineageTiles, readLineage, type Lineage } from "./lineage";
 import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
@@ -173,7 +174,17 @@ async function checkOne(file: string): Promise<number> {
 
   // 3. Every tile that names code.
   let ok = 0;
+  const twice = new Set<string>();
   for (const t of lens.byId.values()) {
+    // A model name that exists twice: the lens draws one of them, silently otherwise.
+    if (t.dbt && !twice.has(t.dbt)) {
+      const models = await dbtModels(base, t.dbt);
+      if (models.length > 1) {
+        twice.add(t.dbt);
+        const rel = models.map((f) => path.relative(base, f));
+        warnings.push(`dbt '${t.dbt}' is the name of ${models.length} models: ${rel.join(", ")} — the lens shows ${rel[0]}; write 'path:' with the one you mean`);
+      }
+    }
     const r = await resolveTile(t, base);
     if (r.warning) warnings.push(r.warning);
     if (r.problem) problems.push(r.problem);

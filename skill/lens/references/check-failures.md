@@ -6,6 +6,10 @@
 - `file not found`, or `outside … — paths start at the folder holding
   .analysis` — the path is relative to the wrong folder.
 - `link to 'x', which is not a tile` — give the target an `id`.
+- `dbt 'x': no model, seed or macro with that name` — `dbt:` takes a file
+  name; a macro goes by `path:` + `symbol:` (`dbt.md`).
+- `dbt 'x' is the name of N models` — warning: write `path:` with the one you
+  mean, on every tile of that model (`dbt.md`).
 - Schema errors name the field: a misspelt key is an "additional property";
   "should be a list / text — quote it" is a YAML slip (`symbol: 1.10`).
 - Commit notes: `tile 'x' is not in the lens` — the note links a tile id the

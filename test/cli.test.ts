@@ -307,3 +307,24 @@ test("note-commit carries the pre-commit whys only into the commit just made", (
   assert.ok(existsSync(pre));
   assert.doesNotMatch(readFileSync(path.join(base, `.analysis/T-9-x/lens/commits/${older}.yaml`), "utf8"), /MY CAREFUL WHY/);
 });
+
+test("check: a dbt model name used twice warns once and says which file the lens shows; path: silences it", () => {
+  const lens = layout(head + [
+    "      - { title: a, summary: s, dbt: orders }",
+    "      - { title: b, summary: s, dbt: orders, symbol: paid }",
+    "      - { title: c, summary: s, dbt: stg }",
+  ].join("\n") + "\n");
+  const base = path.resolve(lens, "../../..");
+  for (const f of ["shop/models/orders.sql", "pkg/models/orders.sql", "shop/models/stg.sql", "shop/seeds/stg.csv"]) {
+    mkdirSync(path.dirname(path.join(base, f)), { recursive: true });
+    writeFileSync(path.join(base, f), "with paid as (select 1)\nselect * from paid\n");
+  }
+  const r = run("check", lens);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const warns = r.stdout.split("\n").filter((l) => l.includes("is the name of"));
+  assert.equal(warns.length, 1, r.stdout);   // once per name, not per tile; a seed with a model's name is not a second model
+  assert.match(warns[0], /dbt 'orders' is the name of 2 models: pkg\/models\/orders\.sql, shop\/models\/orders\.sql — the lens shows pkg\/models\/orders\.sql; write 'path:'/);
+
+  writeFileSync(path.join(lens, "analysis.yaml"), head + "      - { title: a, summary: s, path: shop/models/orders.sql }\n");
+  assert.doesNotMatch(run("check", lens).stdout, /is the name of/);
+});

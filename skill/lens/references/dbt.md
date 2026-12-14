@@ -54,14 +54,16 @@ Only between models that are both on the lens:
 ## A model name used twice
 
 `dbt:` finds a model by its **file name** anywhere under the base folder
-(build folders such as `target` and `dbt_packages` are skipped). If two models have the
-same file name — a copy in a package folder and one in the main project, say —
-PatchLens takes one of them and does **not** warn.
+(build folders such as `target` and `dbt_packages` are skipped). If two models
+have the same file name — a copy in a package folder and one in the main
+project, say — the lens shows the first in alphabetical order of their paths,
+and `check` warns:
 
-So before writing `dbt: <name>` on a big workspace, search for the file name
-(codebase search, or `find -name '<name>.sql'`). If there is more than one,
-write `path: <the exact file>` instead. A `.sql` or `.py` file under a
-`models` folder counts as a model for the graph; its name is the file name.
+    dbt 'orders' is the name of 2 models: pkg/models/orders.sql, shop/models/orders.sql — the lens shows pkg/models/orders.sql; write 'path:' with the one you mean
+
+Then replace `dbt:` with `path: <the exact file>` on every tile of that model
+(CTE tiles too). A `.sql` or `.py` file under a `models` folder counts as a
+model for the graph; its name is the file name.
 
 ## Check before telling him
 
