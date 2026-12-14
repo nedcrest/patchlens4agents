@@ -2,10 +2,22 @@
 // script (browser, IIFE). Tests are bundled one file each into dist-test/ so
 // `node --test` can run them without a TypeScript loader.
 import * as esbuild from "esbuild";
-import { readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const watch = process.argv.includes("--watch");
 const tests = process.argv.includes("--tests");
+
+// The build's identity: a hash of the source, so the same source always gives
+// the same id. The running extension compares it with the build installed on
+// disk (a newer one waits for a window reload), and an approval records it.
+const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+  e.isDirectory() ? files(join(dir, e.name)) : /\.(ts|css|json)$/.test(e.name) ? [join(dir, e.name)] : []);
+const hash = createHash("sha1");
+for (const f of [...files("src"), ...files("media"), "package.json"].sort()) hash.update(f).update(readFileSync(f));
+const BUILD = hash.digest("hex").slice(0, 10);
+const define = { __PATCHLENS_BUILD__: JSON.stringify(BUILD) };
 
 const targets = tests
   ? [{
@@ -21,7 +33,11 @@ const targets = tests
     ];
 
 for (const t of targets) {
-  const opts = { ...t, target: "es2022", sourcemap: true, logLevel: "info" };
+  const opts = { ...t, define, target: "es2022", sourcemap: true, logLevel: "info" };
   if (watch) await (await esbuild.context(opts)).watch();
   else await esbuild.build(opts);
+}
+if (!tests) {
+  mkdirSync("dist", { recursive: true });
+  writeFileSync("dist/build.json", JSON.stringify({ build: BUILD }) + "\n");
 }

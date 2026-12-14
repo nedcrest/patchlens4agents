@@ -345,3 +345,9 @@ test("check: no repository found is a warning once the lens does git work, a not
   r = run("check", lens);
   assert.match(r.stdout, /⚠ no git repository found: .* List the task's repositories: repos: \[svc\]/);
 });
+
+test("--version prints the build; unbundled it is dev", () => {
+  const r = run("--version");
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /^patchlens (dev|[0-9a-f]{10})\n$/);
+});

@@ -15,6 +15,7 @@ import { parseLens, type Group, type Lens, type Tile } from "./lens";
 import { escapeHtml, highlight } from "./highlight";
 import { dbtFile } from "./resolve/dbt";
 import { lineageTiles, readLineage } from "./lineage";
+import { BUILD } from "./build";
 import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
 import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
@@ -55,6 +56,14 @@ export class LensPanel {
     const p = new LensPanel(ctx, panel, uri, base);
     LensPanel.open.set(key, p);
     return p;
+  }
+
+  /** A newer build is installed than the one running: every open tab says so,
+   *  and so does every tab opened later (until the window reloads). */
+  static skew?: { running: string; installed: string };
+  static announceSkew(s: { running: string; installed: string }): void {
+    LensPanel.skew = s;
+    for (const p of LensPanel.open.values()) p.post({ type: "skew", ...s });
   }
 
   /** A file of a lens changed on disk — the lens, a commit note, the
@@ -153,6 +162,7 @@ export class LensPanel {
     void this.watchGit();
     view.stages = await this.stages(this.lens, view.commits, gen).catch(() => ({ push: { state: "none" as const, why: "", target: "", commits: [] } }));
     this.post({ type: "lens", lens: view, gen });
+    if (LensPanel.skew) this.post({ type: "skew", ...LensPanel.skew });
   }
 
   private view(lens: Lens): ViewLens {
@@ -269,6 +279,7 @@ export class LensPanel {
       return this.load();
     };
     if (!shown || shown.gen !== gen || gen !== this.gen) return refuse("the lens changed after it was drawn");
+    if (LensPanel.skew) return refuse("a newer PatchLens is installed than this window runs — reload the window first");
     const now = await this.now(this.lens);
     const same = (a: Record<string, string>, b: Record<string, string>) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
     if (!same(now.heads, shown.heads)) return refuse("a repository moved to another commit");
@@ -280,6 +291,7 @@ export class LensPanel {
       kind, at: new Date().toISOString(), heads: shown.heads, commits,
       text: kind === "pr" ? shown.prText : undefined,
       index: kind === "commit" ? shown.index : undefined, indexKind: kind === "commit" ? INDEX_KIND : undefined,
+      build: BUILD,
     });
     await this.load();
   }
@@ -392,6 +404,7 @@ export class LensPanel {
       case "diff": return this.sendDiff(m);
       case "code": return this.sendCode(m.id, m.gen);
       case "open": return this.openInEditor(m.id);
+      case "reload": return void vscode.commands.executeCommand("workbench.action.reloadWindow");
       case "raw": {
         await showOnce(await vscode.workspace.openTextDocument(this.uri), false);
         return;

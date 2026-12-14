@@ -143,6 +143,21 @@ function iconFor(t: ViewTile): string {
 
 // ─────────────────────────────── render ───────────────────────────────
 
+/** A newer build is installed than this window runs (host's `skew`). */
+let skew: { running: string; installed: string } | undefined;
+
+/** The banner: kept outside #app's redraws, at the very top. */
+function showSkew(): void {
+  if (!skew || document.getElementById("skew")) return;
+  const b = el("div", "skew warn");
+  b.id = "skew";
+  b.setAttribute("role", "alert");
+  b.appendChild(el("span", undefined,
+    `A newer PatchLens is installed (${skew.installed}); this window still runs ${skew.running}. Approve after reloading — an approval from the old build may not match the CLI.`));
+  b.appendChild(button("Reload Window", "Reload this VS Code window to run the new build", () => send({ type: "reload" }), "approve-btn"));
+  document.body.insertBefore(b, document.body.firstChild);
+}
+
 function render(): void {
   if (!lens) return;
   app.textContent = "";
@@ -1589,6 +1604,10 @@ window.addEventListener("message", (e: MessageEvent<ToTab>) => {
       diffPending.delete(m.key);
       diffCache.set(m.key, m.html);
       if (m.key === state.drawer) renderDrawer();
+      break;
+    case "skew":
+      skew = m;
+      showSkew();
       break;
     case "recolour":
       // New colours: everything fetched so far is in the old ones.

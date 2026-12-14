@@ -2,6 +2,7 @@
 !dist/extension.js
 !dist/panel.js
 !dist/patchlens.js
+!dist/build.json
 !media/*.css
 !media/*.svg
 !schema/**

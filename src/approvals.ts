@@ -26,6 +26,8 @@ export interface Approval {
   text?: string;
   /** For "commit": each repository's staged state — what he saw staged. */
   index?: Record<string, string>;
+  /** The PatchLens build of the tab that recorded it (src/build.ts). */
+  build?: string;
   /** How `index` was computed. An approval from an older PatchLens (git
    *  write-tree) cannot be compared with today's hash — it says so instead of
    *  claiming the staging changed. */

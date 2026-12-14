@@ -23,7 +23,10 @@
 - `patchlens approved commit|push|pr`: `not approved` — ask him to approve in
   the lens; `stale: …` — what is staged, the HEAD, or the PR text changed after
   his approval; he must look again. `recorded by an older PatchLens` — his tab
-  ran an older build: ask him to reload the window and approve again. `the
+  ran an older build: ask him to reload the window and approve again. A
+  `note: approved in a tab running PatchLens <build>` under a ✓ or ✗ means his
+  window and the CLI are different builds (`patchlens --version`): if the
+  check and his tab disagree, ask him to reload the window and approve again. `the
   approval carries no PR text` / `there is no pr.md now` — the PR approval is
   for a text; write `pr.md` and ask again. Never commit, push or open the PR
   on any of these.

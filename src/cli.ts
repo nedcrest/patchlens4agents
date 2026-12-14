@@ -13,6 +13,7 @@
 // Output is for an agent to read: problems first, one line per item, no colour
 // unless the output is a terminal.
 
+import { BUILD } from "./build";
 import { dbtFile, dbtModels } from "./resolve/dbt";
 import { lineageTiles, readLineage, type Lineage } from "./lineage";
 import { execFile } from "node:child_process";
@@ -58,6 +59,7 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens approved commit | push | pr    whether he approved, in the lens, exactly what is there now (exit 0):
                                            the staged changes / the HEADs / the PR text; any change makes it stale.
                                            There is no 'approve' command: only he approves, in the tab
+  patchlens --version                      the build (a hash of the source); the tab's approvals record theirs
   patchlens hooks install | uninstall      git hooks in this repository that remind (staged changes vs the lens,
                                            commits without a note, whys owed before a push) and never block
 
@@ -68,6 +70,7 @@ Exit code: 0 clean, 1 problems found, 2 usage error.`;
 
 async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
+  if (args.version || args._[0] === "version") { console.log(`patchlens ${BUILD}`); return 0; }
   switch (args._[0]) {
     case "check": return check(args._[1] ?? (typeof args.lens === "string" ? args.lens : undefined));
     case "where": return where(args);
@@ -539,6 +542,10 @@ async function approved(args: Args): Promise<number> {
   const v = await stageVerdict(dir, loaded.base, loaded.lens.repos, kind);
   console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);
   if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
+  // Version skew: the tab that approved ran another build than this CLI.
+  if (v.approval?.build && v.approval.build !== BUILD && BUILD !== "dev") {
+    console.log(dim(`  note: approved in a tab running PatchLens ${v.approval.build}; this CLI is ${BUILD}. If the check and the tab disagree, he reloads the window and approves again.`));
+  }
   const stage = { commit: ["Pre-commit", "commit"], push: ["Before push", "push"], pr: ["PR", "open the PR"] }[kind];
   if (!v.ok) console.log(dim(`  ask him to look at "${stage[0]}" in the lens and approve — do not ${stage[1]} before`));
   return v.ok ? 0 : 1;

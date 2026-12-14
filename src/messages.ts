@@ -93,7 +93,9 @@ export type ToHost =
   /** `gen`: the drawing he approved from — the host refuses if anything moved since. */
   | { type: "approve"; kind: "commit" | "push" | "pr"; gen: number }
   | { type: "comment"; phase: "plan" | "precommit"; target: string; where: string; text: string }
-  | { type: "diff"; key: string; repo: string; sha: string; path: string; start?: number; end?: number; gen: number };
+  | { type: "diff"; key: string; repo: string; sha: string; path: string; start?: number; end?: number; gen: number }
+  /** His click on "Reload Window" in the newer-build banner. */
+  | { type: "reload" };
 
 export interface CodeReply {
   type: "code"; gen: number; id: string;
@@ -109,4 +111,6 @@ export type ToTab =
   | { type: "commit"; gen: number; data: CommitView }
   | { type: "diff"; gen: number; key: string; html: string }
   | { type: "recolour" }
+  /** A newer PatchLens is installed than the one this window runs: the tab shows a banner with "Reload Window". */
+  | { type: "skew"; running: string; installed: string }
   | { type: "error"; message: string };

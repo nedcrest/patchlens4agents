@@ -11,6 +11,8 @@ import { analysisRoots, expandHome, type LensFile } from "./discover";
 import { LensPanel } from "./panel";
 import { forgetDbtIndex } from "./resolve/locate";
 import { LensesView, SettingsView } from "./views";
+import { BUILD } from "./build";
+import { readFileSync } from "node:fs";
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const lenses = new LensesView();
@@ -118,6 +120,37 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   );
 
   await rewatch();
+  watchBuild(ctx);
+}
+
+/**
+ * Version skew (the audit's gap, 2026-12-10): reinstalling PatchLens replaces
+ * the files on disk, but this window keeps running the old build until it
+ * reloads — and an approval from an old tab can disagree with the new CLI.
+ * The installed build is in dist/build.json; when it differs from the one
+ * running, say so once, with the button that fixes it, and put a banner in
+ * every lens tab.
+ */
+function watchBuild(ctx: vscode.ExtensionContext): void {
+  if (BUILD === "dev") return;
+  const file = path.join(ctx.extensionPath, "dist", "build.json");
+  let told = false;
+  const look = () => {
+    if (told) return;
+    let installed: string | undefined;
+    try { installed = (JSON.parse(readFileSync(file, "utf8")) as { build?: string }).build; } catch { return; }
+    if (!installed || installed === BUILD) return;
+    told = true;
+    clearInterval(timer);
+    LensPanel.announceSkew({ running: BUILD, installed });
+    void vscode.window.showWarningMessage(
+      `A newer PatchLens is installed (build ${installed}); this window still runs ${BUILD}. Approvals from it may not match the CLI — reload the window.`,
+      "Reload Window",
+    ).then((pick) => { if (pick) void vscode.commands.executeCommand("workbench.action.reloadWindow"); });
+  };
+  const timer = setInterval(look, 5000);
+  ctx.subscriptions.push({ dispose: () => clearInterval(timer) });
+  look();
 }
 
 export function deactivate(): void {}
