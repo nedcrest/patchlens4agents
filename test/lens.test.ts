@@ -79,3 +79,11 @@ test("slips in single fields become problems; the rest of the lens survives", ()
   const fine = [...lens.byId.values()].find((t) => t.title === "fine")!;
   assert.equal(fine.symbol, "f");
 });
+
+test("third audit C1/C2: a YAML alias loop is refused, not a stack overflow; repos: as text is dropped, not a crash", async () => {
+  const { parseLens: pl } = await import("../src/lens");
+  assert.throws(() => pl("version: 1\ntitle: t\ngroups: [&g {title: g, groups: [*g]}]\n", "x.yaml"), /refers to its own ancestor/);
+  const lens = pl("version: 1\ntitle: t\nrepos: code\ngroups:\n  - title: g\n    tiles: []\n", "x.yaml");
+  assert.deepEqual(lens.repos, []);
+  assert.ok(lens.problems.some((p) => /repos/.test(p)), lens.problems.join("; "));
+});

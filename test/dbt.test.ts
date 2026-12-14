@@ -22,3 +22,20 @@ test("dbtFile: a model wins over a seed or macro of the same name; the choice is
     await fs.rm(base, { recursive: true, force: true });
   }
 });
+
+test("dbtFile: only files in dbt folders; symlinked repositories are followed, loops are not (third audit 3.1, 3.2)", async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "pl-dbt-"));
+  try {
+    for (const f of ["real/models/stg_x.sql", "scripts/orders.py", "dags/orders.sql"]) {
+      await fs.mkdir(path.dirname(path.join(base, f)), { recursive: true });
+      await fs.writeFile(path.join(base, f), "select 1");
+    }
+    await fs.symlink(path.join(base, "real"), path.join(base, "linked"));
+    await fs.symlink(base, path.join(base, "real", "loop"));
+    forgetDbtIndex();
+    assert.ok(await dbtFile(base, "stg_x"));
+    assert.equal(await dbtFile(base, "orders"), undefined);
+  } finally {
+    await fs.rm(base, { recursive: true, force: true });
+  }
+});

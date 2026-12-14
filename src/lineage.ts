@@ -13,6 +13,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { layers } from "./flow";
 import { dbtFile } from "./resolve/dbt";
+import { inside } from "./resolve/paths";
 import type { Group, Lens, Tile } from "./lens";
 
 export interface LineageNode {
@@ -114,7 +115,8 @@ export async function readLineage(
   const fileOf = new Map<string, string | undefined>();
   for (const t of tiles) {
     if (fileOf.has(t.model)) continue;
-    const abs = t.path ? path.join(base, t.path) : await dbtFile(base, t.model);
+    // A path stays inside the base, as everywhere else (third audit, 3.5).
+    const abs = t.path ? inside(base, t.path) : await dbtFile(base, t.model);
     const ok = !!abs && !abs.split(path.sep).includes("macros");
     fileOf.set(t.model, ok ? abs : undefined);
     if (!ok || !/\.(sql|py)$/.test(abs!)) continue;

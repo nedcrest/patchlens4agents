@@ -32,17 +32,28 @@ export function forgetDbtIndex(): void {
   dbtIndex.clear();
 }
 
+/** Folders a dbt project keeps its files in: a `.py` or `.sql` elsewhere (a
+ *  DAG, a script) is not a dbt node (third audit, 3.2). */
+const DBT_DIRS = new Set(["models", "seeds", "snapshots", "macros", "analyses", "tests"]);
+const inDbtDir = (f: string) => f.split(path.sep).some((p) => DBT_DIRS.has(p));
+
 async function buildDbtIndex(base: string): Promise<Map<string, string[]>> {
   const found = new Map<string, string[]>();
+  const seen = new Set<string>();
   const walk = async (dir: string, depth: number): Promise<void> => {
     if (depth > 12) return;
+    // Repositories under a base are often symlinks: followed, each real folder once (3.1).
+    const real = await fs.realpath(dir).catch(() => dir);
+    if (seen.has(real)) return;
+    seen.add(real);
     let entries: import("node:fs").Dirent[];
     try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) {
-      if (e.isDirectory()) {
+      const isDir = e.isDirectory() || (e.isSymbolicLink() && (await fs.stat(path.join(dir, e.name)).catch(() => undefined))?.isDirectory());
+      if (isDir) {
         if (!SKIP.has(e.name) && !e.name.startsWith(".")) await walk(path.join(dir, e.name), depth + 1);
-      } else if (/\.(sql|py|csv)$/.test(e.name)) {
+      } else if (/\.(sql|py|csv)$/.test(e.name) && inDbtDir(path.relative(base, path.join(dir, e.name)))) {
         const key = e.name.replace(/\.(sql|py|csv)$/, "");
         found.set(key, [...(found.get(key) ?? []), path.join(dir, e.name)]);
       }

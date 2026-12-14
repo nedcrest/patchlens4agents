@@ -108,7 +108,19 @@ export function parseRange(r: RawRange | string | unknown): LineSpan | undefined
 /** JSON or YAML, by the file name: YAML is what agents author (code blocks
  *  need no escaping); JSON keeps working. */
 export function readLensText(text: string, file = "lens.json"): unknown {
-  return /\.ya?ml$/i.test(file) ? parseYaml(text) : JSON.parse(text);
+  const raw: unknown = /\.ya?ml$/i.test(file) ? parseYaml(text) : JSON.parse(text);
+  // A YAML alias can point at its own ancestor (`groups: [&g {groups: [*g]}]`):
+  // every walk over the lens would recurse forever (third audit, C1).
+  const path = new Set<object>();
+  const walk = (v: unknown): void => {
+    if (!v || typeof v !== "object") return;
+    if (path.has(v)) throw new Error("a YAML alias refers to its own ancestor — a lens is a tree, not a loop");
+    path.add(v);
+    for (const x of Object.values(v)) walk(x);
+    path.delete(v);
+  };
+  walk(raw);
+  return raw;
 }
 
 /** Files beside a lens that are not lenses: the pre-commit view's data. */
@@ -220,7 +232,9 @@ export function parseLens(text: string, file = "lens.json"): Lens {
 
   return {
     task: typeof raw.task === "string" ? raw.task : undefined, title: typeof raw.title === "string" ? raw.title : "(untitled lens)", created: raw.created, agent: raw.agent,
-    repos: raw.repos ?? [], extract: raw.extract, groups, byId, problems,
+    // A string here crashed check (`repos: code`); only names count (third audit, C2).
+    repos: list<unknown>(raw.repos, "repos", "lens").filter((r): r is string => typeof r === "string"),
+    extract: raw.extract, groups, byId, problems,
     since: new Map(list<{ repo?: string; since?: string }>(raw.git, "git", "lens")
       .filter((g) => g && typeof g.since === "string")
       .map((g) => [typeof g.repo === "string" ? g.repo : "", g.since as string])),

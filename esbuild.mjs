@@ -15,7 +15,8 @@ const tests = process.argv.includes("--tests");
 const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? files(join(dir, e.name)) : /\.(ts|css|json)$/.test(e.name) ? [join(dir, e.name)] : []);
 const hash = createHash("sha1");
-for (const f of [...files("src"), ...files("media"), "package.json"].sort()) hash.update(f).update(readFileSync(f));
+// The schema and this script shape the build too (third audit): a change there is a new build.
+for (const f of [...files("src"), ...files("media"), ...files("schema"), "package.json", "esbuild.mjs"].sort()) hash.update(f).update(readFileSync(f));
 const BUILD = hash.digest("hex").slice(0, 10);
 const define = { __PATCHLENS_BUILD__: JSON.stringify(BUILD) };
 
