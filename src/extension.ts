@@ -146,18 +146,17 @@ const PLACE_CHOICES: { label: string; place: Place; detail: string }[] = [
  */
 async function choosePlace(fromCommand: boolean): Promise<boolean> {
   const now = await readPlace();
-  let pick: Place | undefined;
-  if (fromCommand) {
-    const it = await vscode.window.showQuickPick(
-      PLACE_CHOICES.map((c) => ({ ...c, description: c.place === now ? "current" : undefined })),
-      { title: "Where should agents put new lenses?", placeHolder: "An existing .analysis is always used first" });
-    pick = it?.place;
-  } else {
-    const it = await vscode.window.showInformationMessage(
-      "PatchLens: where should agents put new lenses? A lens sits beside the code it maps. You can change this later (PatchLens: Choose Where New Lenses Go).",
-      ...PLACE_CHOICES.map((c) => c.label), "Later");
-    pick = PLACE_CHOICES.find((c) => c.label === it)?.place;
-  }
+  // One list for both: on first run a notification hid itself in the
+  // notification centre before anyone saw it, its buttons cut short (found
+  // while taking the guide's screenshots).
+  const it = await vscode.window.showQuickPick(
+    PLACE_CHOICES.map((c) => ({ ...c, description: c.place === now ? "current" : undefined })),
+    {
+      title: fromCommand ? "Where should agents put new lenses?" : "PatchLens: where should agents put new lenses? (Esc: decide later)",
+      placeHolder: "An existing .analysis is always used first",
+      ignoreFocusOut: !fromCommand,
+    });
+  const pick = it?.place;
   if (!pick) return false;
   await writePlace(pick);
   void vscode.window.showInformationMessage(`PatchLens: new lenses go ${pick === "repo" ? "into each repository, hidden from git" : "one folder above the repositories"}.`);
