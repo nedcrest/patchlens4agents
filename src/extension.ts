@@ -12,6 +12,7 @@ import { LensPanel } from "./panel";
 import { forgetDbtIndex } from "./resolve/locate";
 import { LensesView, SettingsView } from "./views";
 import { BUILD } from "./build";
+import { readPlace, writePlace, type Place } from "./place";
 import { readFileSync } from "node:fs";
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
@@ -117,10 +118,48 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       else if (e.affectsConfiguration("patchlens")) void settings.refresh();
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void rewatch()),
+    vscode.commands.registerCommand("patchlens.choosePlace", () => choosePlace(true)),
   );
 
   await rewatch();
   watchBuild(ctx);
+  // First run with no .analysis anywhere: ask once where new lenses go.
+  if (!(await analysisRoots()).length && !(await readPlace()) && !ctx.globalState.get<boolean>("placeAsked")) {
+    void choosePlace(false).then((picked) => { if (picked) void ctx.globalState.update("placeAsked", true); });
+  }
+}
+
+const PLACE_CHOICES: { label: string; place: Place; detail: string }[] = [
+  { label: "In each repository (hidden from git)", place: "repo",
+    detail: "<repository>/.analysis, added to .git/info/exclude — a lens is never committed with the code" },
+  { label: "One folder above the repositories", place: "beside",
+    detail: "<folder holding the repositories>/.analysis — one place for tasks that span several repositories" },
+];
+
+/**
+ * Where a new .analysis goes (IDEAS 34, his choice 2026-12-14). A lens's paths
+ * start at the folder holding .analysis, so it can only sit beside the code:
+ * in the repository, or one folder above. Saved for the CLI too
+ * (~/.config/patchlens/config.json); `patchlens init` creates the folder.
+ */
+async function choosePlace(fromCommand: boolean): Promise<boolean> {
+  const now = await readPlace();
+  let pick: Place | undefined;
+  if (fromCommand) {
+    const it = await vscode.window.showQuickPick(
+      PLACE_CHOICES.map((c) => ({ ...c, description: c.place === now ? "current" : undefined })),
+      { title: "Where should agents put new lenses?", placeHolder: "An existing .analysis is always used first" });
+    pick = it?.place;
+  } else {
+    const it = await vscode.window.showInformationMessage(
+      "PatchLens: where should agents put new lenses? A lens sits beside the code it maps. You can change this later (PatchLens: Choose Where New Lenses Go).",
+      ...PLACE_CHOICES.map((c) => c.label), "Later");
+    pick = PLACE_CHOICES.find((c) => c.label === it)?.place;
+  }
+  if (!pick) return false;
+  await writePlace(pick);
+  void vscode.window.showInformationMessage(`PatchLens: new lenses go ${pick === "repo" ? "into each repository, hidden from git" : "one folder above the repositories"}.`);
+  return true;
 }
 
 /**

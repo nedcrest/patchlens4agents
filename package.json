@@ -83,6 +83,11 @@
         "title": "Open Settings",
         "category": "PatchLens",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "patchlens.choosePlace",
+        "title": "Choose Where New Lenses Go",
+        "category": "PatchLens"
       }
     ],
     "menus": {

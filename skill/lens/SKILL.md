@@ -78,6 +78,10 @@ Not for a one-file fix or a question answered in a sentence.
    else's pull request; otherwise ask — there is no lens without a task id.
    Every command looks in the nearest `.analysis` up from the cwd; `--root
    <dir>` (on any command) when that is not the one.
+   **No `.analysis` at all:** `init` creates it where he chose once
+   (`patchlens place` shows it: `repo` = in the repository, hidden from git;
+   `beside` = one folder above, with `repos:` written for you). Not chosen
+   yet → `init` says so: ask him which, never choose for him.
    **Several repositories under one `.analysis`** (`~/src/.analysis` above
    `billing/`, `reports/`): list them in the lens, `repos:
    [billing, reports]`. Without it no repository is found, and

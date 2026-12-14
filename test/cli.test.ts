@@ -351,3 +351,38 @@ test("--version prints the build; unbundled it is dev", () => {
   assert.equal(r.status, 0);
   assert.match(r.stdout, /^patchlens (dev|[0-9a-f]{10})\n$/);
 });
+
+test("place + init: with no .analysis, init asks for a choice, then makes it in the repository (hidden from git) or beside it", () => {
+  const top = mkdtempSync(path.join(tmpdir(), "patchlens-place-"));
+  const repo = path.join(top, "svc");
+  mkdirSync(repo);
+  spawnSync("git", ["init", "-q", repo]);
+  const env = { ...process.env, PATCHLENS_CONFIG: path.join(top, "config.json"), PWD: repo };
+  const pl = (...a: string[]) => spawnSync(process.execPath, [cli, ...a], { cwd: repo, env, encoding: "utf8" });
+
+  let r = pl("init", "T-1", "x");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /patchlens place repo .* \| patchlens place beside/);
+  assert.match(pl("place").stdout, /not chosen yet/);
+
+  assert.equal(pl("place", "nowhere").status, 2);
+  assert.equal(pl("place", "repo").status, 0);
+  assert.match(pl("place").stdout, /^repo /);
+  r = pl("init", "T-1", "x");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), path.join(repo, ".analysis/T-1-x/lens/analysis.yaml"));
+  assert.match(readFileSync(path.join(repo, ".git/info/exclude"), "utf8"), /^\.analysis\/$/m);
+  assert.equal(spawnSync("git", ["-C", repo, "status", "--porcelain"], { encoding: "utf8" }).stdout, "");   // git does not see it
+  r = pl("init", "T-2", "y");                                        // the second one: no second exclude line
+  assert.equal(readFileSync(path.join(repo, ".git/info/exclude"), "utf8").match(/\.analysis\//g)?.length, 1);
+
+  const repo2 = path.join(top, "web");
+  mkdirSync(repo2);
+  spawnSync("git", ["init", "-q", repo2]);
+  pl("place", "beside");
+  r = spawnSync(process.execPath, [cli, "init", "T-3", "z"], { cwd: repo2, env: { ...env, PWD: repo2 }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), path.join(top, ".analysis/T-3-z/lens/analysis.yaml"));
+  assert.match(readFileSync(r.stdout.trim(), "utf8"), /^repos: \[web\]/m);          // above the repository: repos: written, or approvals never pass
+  assert.doesNotMatch(readFileSync(path.join(repo, ".analysis/T-1-x/lens/analysis.yaml"), "utf8"), /^repos:/m);
+});

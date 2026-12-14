@@ -13,6 +13,7 @@
 // Output is for an agent to read: problems first, one line per item, no colour
 // unless the output is a terminal.
 
+import { configFile, makeAnalysis, PLACES, placeFor, readPlace, writePlace, type Place } from "./place";
 import { BUILD } from "./build";
 import { dbtFile, dbtModels } from "./resolve/dbt";
 import { lineageTiles, readLineage, type Lineage } from "./lineage";
@@ -59,6 +60,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens approved commit | push | pr    whether he approved, in the lens, exactly what is there now (exit 0):
                                            the staged changes / the HEADs / the PR text; any change makes it stale.
                                            There is no 'approve' command: only he approves, in the tab
+  patchlens place [repo | beside]          where a new .analysis goes when there is none up from here: in the
+                                           repository (hidden from git) or one folder above it; init creates it
   patchlens --version                      the build (a hash of the source); the tab's approvals record theirs
   patchlens hooks install | uninstall      git hooks in this repository that remind (staged changes vs the lens,
                                            commits without a note, whys owed before a push) and never block
@@ -74,6 +77,7 @@ async function main(argv: string[]): Promise<number> {
   switch (args._[0]) {
     case "check": return check(args._[1] ?? (typeof args.lens === "string" ? args.lens : undefined));
     case "where": return where(args);
+    case "place": return placeCmd(args);
     case "init": return init(args);
     case "commits": return commits(args);
     case "note-commit": return noteCommit(args);
@@ -731,12 +735,37 @@ async function taskFolder(root: string, task: string): Promise<string | undefine
   return hit ? path.join(root, hit) : undefined;
 }
 
+/** Where a new .analysis would go, from his choice; a problem when there is none. */
+async function plannedRoot(): Promise<{ root: string; exclude?: string } | { problem: string }> {
+  const place = await readPlace();
+  if (!place) {
+    return { problem: `no .analysis folder here or above. Pass --root, or choose once where lenses go: patchlens place repo (in each repository, hidden from git) | patchlens place beside (one folder above the repositories)` };
+  }
+  return placeFor(process.cwd(), place);
+}
+
+/** `patchlens place [repo|beside]`: show or set where a new .analysis goes. */
+async function placeCmd(args: Args): Promise<number> {
+  const want = args._[1];
+  if (want === undefined) {
+    const p = await readPlace();
+    console.log(p ? `${p}  (${configFile()})` : `not chosen yet — patchlens place repo | beside  (${configFile()})`);
+    return 0;
+  }
+  if (!PLACES.includes(want as Place)) { console.error("usage: patchlens place [repo | beside]"); return 2; }
+  await writePlace(want as Place);
+  console.log(`${want}: a new .analysis goes ${want === "repo" ? "into the repository, listed in .git/info/exclude" : "into the folder above the repository"}  (${configFile()})`);
+  return 0;
+}
+
 async function where(args: Args): Promise<number> {
   const [, task, slug] = args._;
   if (!task) { console.error("usage: patchlens where <TASK-ID> [slug]"); return 2; }
-  const root = analysisRoot(args);
-  if (!root) { console.error("no .analysis folder here or above; pass --root"); return 2; }
-  const existing = await taskFolder(root, task);
+  const found = analysisRoot(args);
+  const planned = found ? undefined : await plannedRoot();
+  if (!found && "problem" in planned!) { console.error(planned!.problem); return 2; }
+  const root = found ?? (planned as { root: string }).root;
+  const existing = found ? await taskFolder(root, task) : undefined;
   if (existing) { console.log(path.join(existing, "lens")); return 0; }
   if (!slug) { console.error(`no folder for ${task} in ${root} yet; give a slug to see where it would go`); return 1; }
   console.log(path.join(root, `${task}-${slug}`, "lens") + "  (new)");
@@ -746,8 +775,14 @@ async function where(args: Args): Promise<number> {
 async function init(args: Args): Promise<number> {
   const [, task, slug] = args._;
   if (!task || !slug) { console.error("usage: patchlens init <TASK-ID> <slug> [--title …] [--agent …]"); return 2; }
-  const root = analysisRoot(args);
-  if (!root) { console.error("no .analysis folder here or above; pass --root"); return 2; }
+  let root = analysisRoot(args);
+  if (!root) {
+    // None yet: make it where he chose (patchlens place), never somewhere else.
+    const planned = await plannedRoot();
+    if ("problem" in planned) { console.error(planned.problem); return 2; }
+    for (const d of await makeAnalysis(planned)) console.error(dim(d));
+    root = planned.root;
+  }
   const folder = (await taskFolder(root, task)) ?? path.join(root, `${task}-${slug}`);
   const file = path.join(folder, "lens", "analysis.yaml");
   if (existsSync(file)) { console.error(`already there: ${file}`); return 1; }
@@ -755,12 +790,22 @@ async function init(args: Args): Promise<number> {
   const schemaPath = path.resolve(__dirname, "..", "schema", "lens.schema.json");
   const title = typeof args.title === "string" ? args.title : slug.replace(/-/g, " ");
   const agent = typeof args.agent === "string" ? args.agent : "";
-  await fs.writeFile(file, skeleton(task, title, agent, schemaPath), "utf8");
+  // .analysis above the repositories (his layout, or `place beside`): the base
+  // is not a repository, so without repos: no approval could ever pass. The
+  // repository we stand in is the first one.
+  const repos: string[] = [];
+  const base = path.dirname(root);
+  if (!(await reposOf(base, [])).length) {
+    const top = (await promisify(execFile)("git", ["rev-parse", "--show-toplevel"]).catch(() => undefined))?.stdout.trim();
+    const real = async (p: string) => fs.realpath(p).catch(() => path.resolve(p));
+    if (top && path.dirname(await real(top)) === await real(base)) repos.push(path.basename(top));
+  }
+  await fs.writeFile(file, skeleton(task, title, agent, schemaPath, repos), "utf8");
   console.log(file);
   return 0;
 }
 
-function skeleton(task: string, title: string, agent: string, schemaPath: string): string {
+function skeleton(task: string, title: string, agent: string, schemaPath: string, repos: string[] = []): string {
   const today = new Date().toISOString().slice(0, 10);
   return `# yaml-language-server: $schema=${schemaPath}
 # A lens: the map of the code this task touches. Grow it during discovery —
@@ -770,7 +815,7 @@ version: 1
 task: ${task}
 title: ${JSON.stringify(title)}
 created: ${today}
-${agent ? `agent: ${JSON.stringify(agent)}\n` : ""}extract: |
+${agent ? `agent: ${JSON.stringify(agent)}\n` : ""}${repos.length ? `repos: [${repos.join(", ")}]   # the task's repositories under this folder; add more as the task grows\n` : ""}extract: |
   **The task:** …
   **What was found:** …
   **The plan:** …
