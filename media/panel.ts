@@ -1103,14 +1103,34 @@ let commenting = "";
 
 function commentsEl(target: string, phase: "plan" | "precommit", where: string): HTMLElement {
   const box = el("div", "comments");
-  for (const x of (lens?.inputs ?? []).filter((i) => i.target === target)) {
+  const all = (lens?.inputs ?? []).filter((i) => i.target === target);
+  const one = (x: (typeof all)[number]) => {
     const c = el("div", `comment c-${x.status}`);
     const words = { open: "open — the agent has not read it", seen: "the agent has read it", done: "done" }[x.status];
     c.appendChild(el("span", "c-status", x.status === "done" ? "✓" : x.status === "seen" ? "👁" : "●"));
     c.appendChild(el("span", "c-text", x.text));
     c.appendChild(el("span", "c-state", words));
     if (x.reply) c.appendChild(el("div", "c-reply", `↳ ${x.reply}`));
-    box.appendChild(c);
+    return c;
+  };
+  // A comment is tied to the code (a function), not to one commit: a done one
+  // came back on every later change of that function (his screenshot,
+  // 2026-12-14). Open and seen ones stay; a done one stays open while the
+  // agent's answer is new — done after the task's last commit, so he reads it
+  // in the round it belongs to — and is history, behind a toggle, after that.
+  const last = Math.max(0, ...(lens?.commits ?? []).map((c) => Date.parse(c.time ?? "") || 0));
+  const fresh = (x: (typeof all)[number]) => x.status !== "done" || (!!x.doneAt && Date.parse(x.doneAt) > last);
+  all.filter(fresh).forEach((x) => box.appendChild(one(x)));
+  const done = all.filter((x) => !fresh(x));
+  if (done.length) {
+    const key = `c:${target}`;
+    const d = el("details", "c-history");
+    d.open = state.groups[key] ?? false;
+    d.addEventListener("toggle", () => { state.groups[key] = d.open; save(); });
+    d.addEventListener("click", (e) => e.stopPropagation());
+    d.appendChild(el("summary", undefined, `✓ ${done.length} earlier comment${done.length === 1 ? "" : "s"}, done`));
+    done.forEach((x) => d.appendChild(one(x)));
+    box.appendChild(d);
   }
   if (commenting === target) {
     const ta = el("textarea", "c-input");

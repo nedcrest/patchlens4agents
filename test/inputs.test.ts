@@ -14,5 +14,9 @@ test("comments: appended, then marked seen and done with a reply — later lines
   assert.equal(await updateInput(dir, a.id, "done", "The caller counts pairs."), true);
   const got = (await readInputs(dir)).find((x) => x.id === a.id)!;
   assert.deepEqual([got.status, got.reply, got.text], ["done", "The caller counts pairs.", "Why two?"]);
+  // When it was done: the tab shows it open until the task's next commit.
+  assert.ok(got.doneAt && Date.parse(got.doneAt) >= Date.parse(got.at), got.doneAt);
+  const seen = (await readInputs(dir)).find((x) => x.id !== a.id)!;
+  assert.equal(seen.doneAt, undefined);
   assert.equal(await updateInput(dir, "nope", "done"), false);
 });

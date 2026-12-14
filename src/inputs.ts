@@ -22,6 +22,8 @@ export interface Input {
   text: string;
   status: InputStatus;
   reply?: string;
+  /** When the agent marked it done: until the task's next commit the tab shows it open, then as history. */
+  doneAt?: string;
 }
 
 const FILE = "inputs.jsonl";
@@ -51,7 +53,7 @@ export async function addInput(lensDir: string, x: Omit<Input, "id" | "at" | "st
 /** Mark a comment seen or done, with the agent's reply — as an appended update. */
 export async function updateInput(lensDir: string, id: string, status: InputStatus, reply?: string): Promise<boolean> {
   if (!(await readInputs(lensDir)).some((x) => x.id === id)) return false;
-  const upd: Partial<Input> = { id, status, ...(reply ? { reply } : {}) };
+  const upd: Partial<Input> = { id, status, ...(reply ? { reply } : {}), ...(status === "done" ? { doneAt: new Date().toISOString() } : {}) };
   await fs.appendFile(path.join(lensDir, FILE), JSON.stringify(upd) + "\n", "utf8");
   return true;
 }

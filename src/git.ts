@@ -41,7 +41,7 @@ export async function currentBranch(repo: string): Promise<string | undefined> {
   return (await gitOk(repo, ["branch", "--show-current"]))?.trim() || undefined;
 }
 
-export interface CommitInfo { sha: string; short: string; date: string; subject: string; pushed: boolean }
+export interface CommitInfo { sha: string; short: string; date: string; subject: string; pushed: boolean; /** Committer time, ISO, to the second. */ time?: string }
 
 export const DEFAULT_BRANCHES = ["origin/HEAD", "origin/main", "origin/master", "origin/develop", "main", "master", "develop"];
 
@@ -78,12 +78,13 @@ export async function taskCommits(repo: string, since?: string): Promise<CommitI
     if (!from) return [];
   }
   const range = `${from}..HEAD`;
-  const out = await gitOk(repo, ["log", "--reverse", "--format=%H%x09%h%x09%cs%x09%s", range]);
+  const out = await gitOk(repo, ["log", "--reverse", "--format=%H%x09%h%x09%cs%x09%cI%x09%s", range]);
   if (!out) return [];
   const unpushed = upstream ? new Set((await gitOk(repo, ["rev-list", `${upstream}..HEAD`]))?.split("\n").filter(Boolean)) : undefined;
   return out.split("\n").filter(Boolean).map((l) => {
-    const [sha, short, date, subject] = l.split("\t");
-    return { sha, short, date, subject, pushed: unpushed ? !unpushed.has(sha) : false };
+    const [sha, short, date, time, ...rest] = l.split("\t");
+    const subject = rest.join("\t");
+    return { sha, short, date, time, subject, pushed: unpushed ? !unpushed.has(sha) : false };
   });
 }
 

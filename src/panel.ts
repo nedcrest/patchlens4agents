@@ -193,7 +193,7 @@ export class LensPanel {
     for (const r of await reposOf(this.base, lens.repos)) {
       for (const c of await lensCommits(r.dir, lens.task, lens.since.get(r.name))) {
         const n = this.noteFor(c.sha);
-        out.push({ repo: r.name, sha: c.sha, short: c.short, subject: c.subject, date: c.date, pushed: c.pushed,
+        out.push({ repo: r.name, sha: c.sha, short: c.short, subject: c.subject, date: c.date, time: c.time, pushed: c.pushed,
           noted: !!n, missing: n ? missingWhys(n).length : 0 });
       }
     }

@@ -57,7 +57,7 @@ export interface Stages {
 
 /** A commit of the task, as the strip of buttons shows it. */
 export interface ViewCommit {
-  repo: string; sha: string; short: string; subject: string; date: string;
+  repo: string; sha: string; short: string; subject: string; date: string; time?: string;
   pushed: boolean; noted: boolean; missing: number;
 }
 

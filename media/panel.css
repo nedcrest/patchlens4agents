@@ -328,3 +328,7 @@ details.group > summary .chip.link { margin-left: auto; }
 .lnode.sel { box-shadow: 0 0 0 2px var(--vscode-focusBorder); }
 .lnode-title { font-weight: 600; overflow-wrap: anywhere; }
 .lineage-loose .lnode { display: inline-block; margin: 2px 4px; }
+
+/* Done comments: history behind a toggle, quiet (his ask, 2026-12-14). */
+.c-history > summary { cursor: pointer; font-size: .85em; color: var(--muted); padding: 2px 0; }
+.c-history[open] > summary { margin-bottom: 4px; }
