@@ -13,7 +13,7 @@ check` validates against it. YAML and JSON are both read; write YAML.
 | `task` | | Ticket id (`SHOP-1234`) or `<repo>-PR-<N>`. |
 | `created` | | ISO date. |
 | `agent` | | Who wrote it: `"Claude Code (opus-5.5)"`. |
-| `repos` | | Repository folders the task touches, as paths start. |
+| `repos` | when several | The task's repository folders under the base: `[billing, reports]`. Needed when `.analysis` sits above several repositories (the base is not one itself): without it no repository is found and no approval can pass. |
 | `extract` | | Markdown, 3–8 lines: task, finding, plan. |
 | `git` | | `[{ repo: "", since: <sha> }]` — where the task's commits start per repository, when the branch name does not say (work on a default branch). `repo` is the folder under the base; omit for the base itself. |
 
@@ -41,7 +41,7 @@ Each top-level group gets its own colour; everything inside inherits it.
 | `symbol` | | Dotted name inside the file — see `symbols.md`. |
 | `range` | | `"12-40"` or `{start: 12, end: 40}`, 1-based; only when no symbol fits. |
 | *(neither)* | | `path` with no `symbol` and no `range` is the whole file — fine for a small file or a page template. |
-| `dbt` | | A dbt model / seed / snapshot / macro by name, instead of `path`. Models (`dbt:`, or a `path` under `models/`) form the dbt lineage graph in the tab: `ref()` between models on the lens, plus links between their tiles. |
+| `dbt` | | A dbt model / seed / snapshot by its file name, instead of `path` (a macro goes by `path` + `symbol`; see `dbt.md`). Models (`dbt:`, or a `path` under `models/`) form the dbt lineage graph in the tab: `ref()` between models on the lens, plus links between their tiles. |
 | `status` | | `context` (default), `proposed`, `changed`. |
 | `change` | | For `proposed`: `old` (omit for new code), `new`, `why`. |
 | `links` | | `[id]` or `[{to: id, label: feeds}]` — other tiles this leads to. |

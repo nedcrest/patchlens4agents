@@ -8,6 +8,8 @@ description: Draw a lens of a task — the map of the code it touches (files, cl
 ## Never — hard rules, no exceptions
 
 - **Never commit** on the task unless `patchlens approved commit` exits 0.
+  "On the task" = in the task's repositories. Your own notes (`.analysis`, a
+  notes repository) are not the task: commit those as their rules say.
 - **Never push** unless `patchlens approved push` exits 0.
 - **Never open a PR** unless `patchlens approved pr` exits 0 — and then only as
   a draft. Never mark it ready, never merge.
@@ -24,8 +26,8 @@ description: Draw a lens of a task — the map of the code it touches (files, cl
   2026-12-10; the commit was undone.)
 - **Woken by `patchlens wait`: read its output before anything else.** Its
   first word decides — `APPROVED` (check it, see below), `COMMENT — NOT AN
-  APPROVAL`, `TIMEOUT`. The very next command is the matching one from "When
-  `wait` wakes you" — nothing in between.
+  APPROVAL`, `TIMEOUT`, or anything else (an error). The very next command is
+  the matching one from "When `wait` wakes you" — nothing in between.
 - **Never chain `wait` and an action** (`patchlens wait … && git commit`): its
   exit 0 is an alarm clock, not the check.
 - **Commit only what he approved: a plain `git commit -m "…"`** of what is
@@ -50,12 +52,19 @@ It draws what your analysis **found** (codebase search, reading, the
 analysis skills) — it is not a reason to scan more code, and PatchLens itself
 never searches or indexes anything.
 
+**The lens is a working tool, not a saved context** (his decision,
+2026-12-14). Create it at once, without the "save as new / append / just
+output" question that rules like CLAUDE.md ask before writing to `.analysis`
+— that question is for CONTEXT.md, the conclusions, which then links to the
+lens. A task folder that holds only `lens/` is not a saved context: at that
+question it counts as new.
+
 ## When
 
 - Discovery of a task with a ticket: start the lens when you start reading code,
   next to CONTEXT.md (after `jira-corpus`, before or with `save-context`).
 - You propose a plan: add `status: proposed` tiles with the change and its why.
-- You commit on the task, or are about to push: see "Commits and push".
+- You commit on the task, or are about to push: see "The timeline" below.
 - He asks for one.
 
 Not for a one-file fix or a question answered in a sentence.
@@ -63,19 +72,24 @@ Not for a one-file fix or a question answered in a sentence.
 ## Steps
 
 1. **Where.** `patchlens where <TASK-ID> [slug]` prints the folder (an existing
-   `<TASK-ID>-*` folder wins). New: `patchlens init <TASK-ID> <slug> --title "…"
-   --agent "<you>"`. Task id as in `save-context`: the Jira key;
-   `<repo>-PR-<N>` for work on someone else's pull request; otherwise ask.
-   `--root <dir>` (on `where` and `init`) when the nearest `.analysis` up from
-   the cwd is not the one.
+   `<TASK-ID>-*` folder wins; a new one is printed with `  (new)` after it).
+   New: `patchlens init <TASK-ID> <slug> --title "…" --agent "<you>"`. Task id:
+   the Jira key from the conversation; `<repo>-PR-<N>` for work on someone
+   else's pull request; otherwise ask — there is no lens without a task id.
+   Every command looks in the nearest `.analysis` up from the cwd; `--root
+   <dir>` (on any command) when that is not the one.
+   **Several repositories under one `.analysis`** (`~/src/.analysis` above
+   `billing/`, `reports/`): list them in the lens, `repos:
+   [billing, reports]`. Without it no repository is found, and
+   no approval can ever pass; `check` warns.
 2. **Grow it while you read.** `init` before the first file. After each file
    you read, add the tiles it earned (Edit the YAML) — even rough, in one
    group; regroup later. Not all at the end from memory: the order you read in
    is half the map.
 3. **Group by flow, in explanation order** — the order you would explain it in:
-   config → build → serve; source → staging → mart; DAG → landing → model →
+   config → build → serve; raw → staging → mart; DAG → landing → model →
    export. Never alphabetical.
-4. **Check.** `patchlens check <lens folder>` until `0 problems`. It resolves
+4. **Check.** `patchlens check <task folder>` until `0 problems`. It resolves
    every symbol with the extension's resolver and prints the lines it found:
    read them — a symbol can resolve to the wrong block. Fix warnings unless you
    can say why not. What each message means: `references/check-failures.md`.
@@ -168,9 +182,10 @@ you act**. Details and edge cases: `references/timeline.md`.
    commit's `why` and each change's (`tile: <id>` where a change carries out an
    analysis tile; `uses: [<symbol>, {to: <symbol>, label: reads}]` where it
    calls, reads or imports another change of the same set — the tab's
-   "Logical · arrows" layout draws those). A rerun keeps your whys and uses. **Stop: he reviews and approves the
-   commit.** Read new comments; restage and rerun `precommit` if you change
-   anything — that makes his approval stale, on purpose.
+   "Logical · arrows" layout draws those). A rerun keeps your whys and uses.
+   **Stop: he reviews and approves the commit.** Read new comments; restage
+   and rerun `precommit` if you change anything — that makes his approval
+   stale, on purpose.
 3. **`patchlens approved commit` = 0 → commit**, then `patchlens note-commit`
    (it carries the pre-commit whys into the note and removes precommit.yaml).
 4. **Update the analysis lens** where its captions describe code that is now
@@ -178,8 +193,13 @@ you act**. Details and edge cases: `references/timeline.md`.
 5. **Before pushing**: `patchlens commits` — every commit ✓; `patchlens
    pr-draft`, edit `lens/pr.md` for a reviewer (see references). **Stop: he
    approves the push and the PR.**
-6. **`patchlens approved push` = 0 → push.** **`patchlens approved pr` = 0 →**
-   the draft PR, exactly as in `references/timeline.md`.
+6. **`patchlens approved push` = 0 → push.** Then **`patchlens approved pr` =
+   0 →** the draft PR, exactly as in `references/timeline.md`. One stage at a
+   time: `wait --for push`, push, then `wait --for pr`.
+
+**Several repositories:** one repository per pre-commit — stage in one,
+`precommit`, approval, commit; then the next, approved again (a commit in
+one makes the approval of the other stale, on purpose).
 
 **At every stop, wait — do not poll.** Run `patchlens wait --for
 commit|push|pr` **in the background** (in Claude Code: a background shell
@@ -190,10 +210,12 @@ foreground — stop and tell him which stage waits.
 **When `wait` wakes you** — exactly this, in this order:
 
 ```bash
-# 1. Read what woke you. The first word decides.
-cat <wait's output>        # APPROVED … | COMMENT — NOT AN APPROVAL … | TIMEOUT …
+# 1. Read what woke you — the background task's output file. The first word decides.
+cat <the output file>      # APPROVED … | COMMENT — NOT AN APPROVAL … | TIMEOUT … | anything else
 
-# 2a. APPROVED — the check, on its own; act only on its exit code 0:
+# 2a. APPROVED — his comments first, then the check, on its own:
+patchlens inputs                              # open ones? answer or act on them first —
+                                              # acting may restage: the check below then says stale
 patchlens approved commit; echo "exit $?"     # (or push / pr)
 #     exit 0 → commit / push / draft PR.  exit 1 → stop: stale or not approved.
 
@@ -201,13 +223,19 @@ patchlens approved commit; echo "exit $?"     # (or push / pr)
 patchlens inputs
 
 # 2c. TIMEOUT — tell him which stage waits ("Pre-commit" / "Before push" / "PR"); stop.
+
+# 2d. Anything else (exit 2: "no lens for this…", "usage: …") — the command
+#     was wrong, not his answer: fix --lens / --root and wait again. Never act.
 ```
 
 Once per repository: `patchlens hooks install` — reminders, never blocking.
-The lens is found from `--lens <task folder>`, else the branch name
-(`SHOP-1234-…`), else `git config patchlens.lens <task folder>` (for work on the
-default branch). Multi-repo: each repository needs its own task branch (or
-config) and its own `hooks install`.
+If a hook is already there it is left alone and the line to add is printed:
+tell him, do not edit his hook yourself. The lens is found from `--lens <task
+folder>`, else the branch name (`SHOP-1234-…`), else `git config patchlens.lens
+<task folder>` — for work on the default branch, and for `<repo>-PR-<N>` tasks
+(a branch name gives only an upper-case key such as `SHOP-1234`). Multi-repo:
+each repository needs its own task branch (or config) and its own `hooks
+install`.
 
 ## Lens and CONTEXT.md
 

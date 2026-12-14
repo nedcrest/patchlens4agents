@@ -7,7 +7,7 @@ files around it. For screenshots and quick checks in headless Chromium.
 ```bash
 npm run build
 npx esbuild tools/harness/mkdata.ts --bundle --platform=node --outfile=tools/harness/out/mkdata.js
-node tools/harness/out/mkdata.js <path to lens/analysis.json> tools/harness/out/data.js
+node tools/harness/out/mkdata.js <path to lens/analysis.yaml> tools/harness/out/data.js
 cp tools/harness/index.html dist/panel.js media/panel.css tools/harness/out/
 # snap Chromium cannot read hidden or /tmp folders: copy out/ under ~ first if needed
 chromium --headless --window-size=1500,1000 --virtual-time-budget=3000 --screenshot=shot.png file://$PWD/tools/harness/out/index.html

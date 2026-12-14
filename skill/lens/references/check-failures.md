@@ -13,8 +13,17 @@
 - Schema errors name the field: a misspelt key is an "additional property";
   "should be a list / text — quote it" is a YAML slip (`symbol: 1.10`).
 - Commit notes: `tile 'x' is not in the lens` — the note links a tile id the
-  lens lacks; `N whys missing` — write them. `no lens for this` from
-  `note-commit` / `commits` — pass `--lens <task folder>`.
+  lens lacks; `N whys missing` — write them.
+- `no lens for this` (any task command: `precommit`, `note-commit`, `commits`,
+  `approved`, `wait`, `inputs`, `pr-draft`) — pass `--lens <task folder>`, or
+  `--root` when the nearest `.analysis` is not the one.
+- `no git repository found` — the base is not a repository and `repos:` names
+  none: list the task's repositories (`format.md`). On a read-only lens it is
+  only a note.
 - `patchlens approved commit|push|pr`: `not approved` — ask him to approve in
   the lens; `stale: …` — what is staged, the HEAD, or the PR text changed after
-  his approval; he must look again. Never commit, push or open the PR on either.
+  his approval; he must look again. `recorded by an older PatchLens` — his tab
+  ran an older build: ask him to reload the window and approve again. `the
+  approval carries no PR text` / `there is no pr.md now` — the PR approval is
+  for a text; write `pr.md` and ask again. Never commit, push or open the PR
+  on any of these.

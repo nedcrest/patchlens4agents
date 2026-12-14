@@ -49,12 +49,21 @@ Everything here was found by running the timeline end to end in a sandbox
 - The approval holds for the text he read: edit it after his approval and the
   approval goes stale — ask again.
 
+- Write `pr.md` before the push and keep it: `pr-draft --force` after a push
+  rebuilds it without the pushed commits.
+- Several repositories: one PR per repository, each from its own folder; the
+  text names the others.
+
 ## Opening the PR, after `patchlens approved pr` exits 0
 
+Run it in the repository; `<lens>` is the full path `patchlens where <TASK-ID>`
+printed (it ends in `/lens`):
+
 ```bash
-title="$(head -1 lens/pr.md | sed 's/^# *//')"
-tail -n +2 lens/pr.md > "$TMPDIR/pr-body.md"
-gh pr create --draft --title "$title" --body-file "$TMPDIR/pr-body.md"
+body="$(mktemp)"
+title="$(head -1 <lens>/pr.md | sed 's/^# *//')"
+tail -n +2 <lens>/pr.md > "$body"
+gh pr create --draft --title "$title" --body-file "$body"
 ```
 
 Never `gh pr ready`, never merge. No remote or no GitHub: print the command

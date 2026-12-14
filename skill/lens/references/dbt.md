@@ -62,12 +62,14 @@ and `check` warns:
     dbt 'orders' is the name of 2 models: pkg/models/orders.sql, shop/models/orders.sql — the lens shows pkg/models/orders.sql; write 'path:' with the one you mean
 
 Then replace `dbt:` with `path: <the exact file>` on every tile of that model
-(CTE tiles too). A `.sql` or `.py` file under a `models` folder counts as a
+(CTE tiles too). When no model has the name, `dbt:` falls back to a seed or any
+other `.sql` / `.py` file with it — even a DAG file; `check` prints the file
+it found: read it. A `.sql` or `.py` file under a `models` folder counts as a
 model for the graph; its name is the file name.
 
 ## Check before telling him
 
-`patchlens check <lens folder>` prints the graph as the tab will draw it: the
+`patchlens check <task folder>` prints the graph as the tab will draw it: the
 columns, upstream first, then every arrow. Read it and confirm:
 
 - staging is left of the marts;
