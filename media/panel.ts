@@ -63,6 +63,8 @@ let lens: ViewLens | undefined;
 const codeCache = new Map<string, CodeReply>();
 /** Code asked for and not answered yet: one request per tile, however often it redraws. */
 const codePending = new Set<string>();
+/** The colour epoch of highlighted code: a theme change moves it, and code replies from before are dropped. */
+let colour = 0;
 /** The host's number for the lens on screen; replies for another one are dropped. */
 let gen = 0;
 
@@ -160,6 +162,7 @@ function showSkew(): void {
 
 function render(): void {
   if (!lens) return;
+  stopRedraws();
   app.textContent = "";
 
   const head = el("header", "head");
@@ -256,6 +259,7 @@ function renderMain(): void {
   if (!lens) return;
   const main = document.getElementById("main");
   if (!main) return render();
+  stopRedraws();
   const scroll = window.scrollY;
   main.textContent = "";
   if (inCommitView()) {
@@ -403,7 +407,7 @@ function codeEl(id: string): HTMLElement {
     box.appendChild(el("div", "pending", "Finding the code…"));
     if (!codePending.has(id)) {
       codePending.add(id);
-      send({ type: "code", id, gen });
+      send({ type: "code", id, gen, colour });
     }
     return box;
   }
@@ -901,9 +905,7 @@ function flowEl(changes: ViewChange[], withCommit: boolean): HTMLElement {
     const draw = () => drawArrows(cols, svg, flow.edges);
     requestAnimationFrame(draw);
     // Tiles open and close, the tab is resized, the spacing slider moves: the arrows follow.
-    new ResizeObserver(draw).observe(cols);
-    const again = () => (cols.isConnected ? requestAnimationFrame(draw) : window.removeEventListener("flow-redraw", again));
-    window.addEventListener("flow-redraw", again);
+    followRedraws(cols, draw);
     cols.addEventListener("mouseover", (e) => highlight(svg, (e.target as HTMLElement).closest<HTMLElement>(".tile.change")?.dataset.id));
     cols.addEventListener("mouseleave", () => highlight(svg, undefined));
   }
@@ -925,6 +927,24 @@ function flowEl(changes: ViewChange[], withCommit: boolean): HTMLElement {
 /** Arrows from each edge's `from` card (its left side) to its `to` card (its
  *  right side). `headAtStart`: the tip sits at `from` instead — the lineage
  *  draws downstream → upstream that way, so the arrow reads upstream → downstream. */
+/**
+ * Arrows follow their cards: a resize of the columns, a slider, a tab resize.
+ * Each drawing's observer and listener are dropped on the next redraw — kept,
+ * they piled up with every reload and held every old page in memory (third
+ * audit, U3).
+ */
+const redrawStops: (() => void)[] = [];
+function followRedraws(cols: HTMLElement, draw: () => void): void {
+  const ro = new ResizeObserver(draw);
+  ro.observe(cols);
+  const again = () => requestAnimationFrame(draw);
+  window.addEventListener("flow-redraw", again);
+  redrawStops.push(() => { ro.disconnect(); window.removeEventListener("flow-redraw", again); });
+}
+function stopRedraws(): void {
+  while (redrawStops.length) redrawStops.pop()!();
+}
+
 function drawArrows(cols: HTMLElement, svg: SVGSVGElement, edges: FlowEdge[], cards = ".tile.change", headAtStart = false): void {
   if (!cols.isConnected) return;
   const NS = "http://www.w3.org/2000/svg";
@@ -1035,9 +1055,7 @@ function lineageEl(l: Lineage): HTMLElement {
   const edges = l.edges.map((e) => ({ from: e.to, to: e.from, label: e.via === "ref" ? "" : e.label }));
   const draw = () => { if (d.open) drawArrows(cols, svg, edges, ".lnode", true); };
   requestAnimationFrame(draw);
-  new ResizeObserver(draw).observe(cols);
-  const again = () => (cols.isConnected ? requestAnimationFrame(draw) : window.removeEventListener("flow-redraw", again));
-  window.addEventListener("flow-redraw", again);
+  followRedraws(cols, draw);
   cols.addEventListener("mouseover", (e) => highlight(svg, (e.target as HTMLElement).closest<HTMLElement>(".lnode")?.dataset.id));
   cols.addEventListener("mouseleave", () => highlight(svg, undefined));
   if (l.loose.length) {
@@ -1214,17 +1232,21 @@ function renderDrawer(): void {
 
   const grip = el("div", "drawer-grip");
   grip.title = "Drag to resize";
-  grip.addEventListener("mousedown", (e) => {
+  // Pointer capture, as the tree's edge: released outside the tab, the mouse
+  // events never came back and the drawer kept following the pointer.
+  grip.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     const y0 = e.clientY, h0 = state.drawerH;
-    const move = (m: MouseEvent) => {
+    try { grip.setPointerCapture(e.pointerId); } catch { /* not capturable: still works inside the tab */ }
+    const move = (m: PointerEvent) => {
       state.drawerH = Math.max(120, Math.min(window.innerHeight - 120, h0 + (y0 - m.clientY)));
       box!.style.height = `${state.drawerH}px`;
       if (main) main.style.paddingBottom = `${state.drawerH + 16}px`;
     };
-    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); save(); };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
+    const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); save(); };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
   });
   box.appendChild(grip);
 
@@ -1588,7 +1610,7 @@ window.addEventListener("message", (e: MessageEvent<ToTab>) => {
       renderTree();
       break;
     case "code":
-      if (m.gen !== gen) break;
+      if (m.gen !== gen || (m.colour ?? 0) !== colour) break;
       codePending.delete(m.id);
       codeCache.set(m.id, m);
       if (lens) rerenderTile(m.id);
@@ -1610,8 +1632,10 @@ window.addEventListener("message", (e: MessageEvent<ToTab>) => {
       showSkew();
       break;
     case "recolour":
-      // New colours: everything fetched so far is in the old ones.
-      gen += 0.5;   // replies already on their way are now stale
+      // New colours: everything fetched so far is in the old ones. Only the
+      // code's colour epoch moves: bumping `gen` made the next Approve refused
+      // and left tree/commit/diff requests pending forever (third audit, U1–U2).
+      colour++;
       codeCache.clear();
       codePending.clear();
       if (lens) renderMain();

@@ -70,10 +70,16 @@ export class LensPanel {
    *  pre-commit file, the PR text, an approval: redraw its tab, if open, once
    *  the agent has finished writing (several events, a half-written file). */
   static reloadIfOpen(uri: vscode.Uri): void {
-    const p = [...LensPanel.open.values()].find((x) => uri.fsPath.startsWith(path.dirname(x.uri.fsPath) + path.sep) || uri.fsPath === x.uri.fsPath);
-    if (!p) return;
-    clearTimeout(p.reloadTimer);
-    p.reloadTimer = setTimeout(() => void p.load(), 250);
+    // The lens file itself: its own tab only. Anything else in the folder (a
+    // note, an approval, git): every tab of that folder — two lenses of one
+    // task used to leave the second one never redrawn (third audit, U4).
+    const all = [...LensPanel.open.values()];
+    const own = all.filter((x) => x.uri.fsPath === uri.fsPath);
+    const hit = own.length ? own : all.filter((x) => uri.fsPath.startsWith(path.dirname(x.uri.fsPath) + path.sep));
+    for (const p of hit) {
+      clearTimeout(p.reloadTimer);
+      p.reloadTimer = setTimeout(() => void p.load(), 250);
+    }
   }
 
   private reloadTimer: NodeJS.Timeout | undefined;
@@ -410,7 +416,7 @@ export class LensPanel {
         return this.load();
       }
       case "diff": return this.sendDiff(m);
-      case "code": return this.sendCode(m.id, m.gen);
+      case "code": return this.sendCode(m.id, m.gen, m.colour);
       case "open": return this.openInEditor(m.id);
       case "reload": return void vscode.commands.executeCommand("workbench.action.reloadWindow");
       case "raw": {
@@ -427,10 +433,10 @@ export class LensPanel {
     return "doc" in at ? { tile, at } : at;
   }
 
-  private async sendCode(id: string, gen: number): Promise<void> {
+  private async sendCode(id: string, gen: number, colour?: number): Promise<void> {
     const r = await this.resolve(id);
     if (!("at" in r)) {
-      this.post({ type: "code", gen, id, problem: r.problem });
+      this.post({ type: "code", gen, colour, id, problem: r.problem });
       return;
     }
     const { at } = r;
@@ -448,7 +454,7 @@ export class LensPanel {
       html = `<pre class="plain">${escapeHtml(code)}</pre>`;
     }
     this.post({
-      type: "code", gen, id, html,
+      type: "code", gen, colour, id, html,
       lines: at.block ? `${start + 1}–${fullEnd + 1}` : `whole file, ${at.doc.lineCount} lines`,
       cut: fullEnd > end ? fullEnd - end : 0,
       via: at.via, problem: at.problem,

@@ -84,7 +84,8 @@ export interface CommitView {
 export type ToHost =
   | { type: "ready" }
   | { type: "raw" }
-  | { type: "code"; id: string; gen: number }
+  /** `colour`: the tab's colour epoch, echoed — a theme change makes older code replies stale without touching `gen`. */
+  | { type: "code"; id: string; gen: number; colour?: number }
   | { type: "open"; id: string }
   | { type: "list"; path: string; gen: number }
   | { type: "outline"; path: string; gen: number }
@@ -98,7 +99,7 @@ export type ToHost =
   | { type: "reload" };
 
 export interface CodeReply {
-  type: "code"; gen: number; id: string;
+  type: "code"; gen: number; id: string; colour?: number;
   html?: string; lines?: string; cut?: number; via?: string; problem?: string;
 }
 

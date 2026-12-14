@@ -68,7 +68,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       const later = () => {
         clearTimeout(timer);
         timer = setTimeout(() => void rescan(), 300);
-        timers.push(timer);
+        if (!timers.includes(timer)) timers.push(timer);
+        // Only live timers are kept: the list grew by one per file event.
+        for (let i = timers.length - 1; i >= 0; i--) if (timers[i] !== timer) { clearTimeout(timers[i]); timers.splice(i, 1); }
       };
       w.onDidCreate((uri) => { LensPanel.reloadIfOpen(uri); later(); });
       w.onDidDelete((uri) => { LensPanel.reloadIfOpen(uri); later(); });
