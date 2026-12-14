@@ -1,15 +1,51 @@
 {
   "name": "patchlens4agents",
   "displayName": "PatchLens for Agents",
-  "description": "A lens on one task: what an agent read, what it proposes, what each commit changed and why — as tiles that open the code they are about.",
-  "version": "0.0.1",
-  "publisher": "local",
-  "private": true,
+  "description": "See what your AI coding agent (Claude Code or any skill-reading agent) read, proposes and changed, as tiles in a VS Code tab, and approve every commit, push and pull request first.",
+  "version": "0.1.0",
+  "publisher": "nedcrest",
   "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nedcrest/patchlens4agents.git"
+  },
+  "homepage": "https://nedcrest.github.io/patchlens4agents/",
+  "bugs": {
+    "url": "https://github.com/nedcrest/patchlens4agents/issues"
+  },
+  "keywords": [
+    "claude-code",
+    "claude",
+    "ai agent",
+    "coding agent",
+    "agentic coding",
+    "agent skills",
+    "human-in-the-loop",
+    "approval",
+    "code review",
+    "ai code review",
+    "commit",
+    "pre-commit",
+    "git push",
+    "pull request",
+    "review gate",
+    "visualization",
+    "code map",
+    "code visualization",
+    "project tree",
+    "dbt",
+    "dbt lineage",
+    "lineage",
+    "task analysis",
+    "explain changes",
+    "commit notes",
+    "guardrails"
+  ],
   "engines": {
     "vscode": "^1.95.0"
   },
   "categories": [
+    "AI",
     "Visualization",
     "Other"
   ],
@@ -162,7 +198,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit -p .",
     "test": "node esbuild.mjs --tests && node --test dist-test/",
-    "package": "npm run typecheck && npm run build && vsce package --no-dependencies --no-rewrite-relative-links"
+    "package": "npm run typecheck && npm run build && vsce package --no-dependencies"
   },
   "devDependencies": {
     "@shikijs/langs": "^4.6.1",

@@ -55,8 +55,8 @@ From source. Built and used on Linux; other systems are untested:
 
 ```bash
 npm install
-npm run package                                   # builds patchlens4agents-0.0.1.vsix
-code --install-extension patchlens4agents-0.0.1.vsix
+npm run package                                   # builds patchlens4agents-0.1.0.vsix
+code --install-extension patchlens4agents-0.1.0.vsix
 mkdir -p ~/.local/bin ~/.claude/skills
 ln -s "$PWD/dist/patchlens.js" ~/.local/bin/patchlens   # the CLI for agents (~/.local/bin on PATH)
 ln -s "$PWD/skill/lens" ~/.claude/skills/lens            # the skill, for Claude Code

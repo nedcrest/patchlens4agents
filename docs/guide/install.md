@@ -13,7 +13,7 @@ git clone <this repository> patchlens4agents
 cd patchlens4agents
 npm install
 npm run package
-code --install-extension patchlens4agents-0.0.1.vsix
+code --install-extension patchlens4agents-0.1.0.vsix
 ```
 
 Then put the command where an agent's shell finds it, and the skill where your

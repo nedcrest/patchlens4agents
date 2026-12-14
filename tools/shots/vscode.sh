@@ -55,7 +55,7 @@ JSON
     echo $! > "$SHOTS_HOME/xvfb.pid"
     sleep 1
     code --user-data-dir "$SHOTS_HOME/user" --extensions-dir "$SHOTS_HOME/ext" \
-      --install-extension "$REPO/patchlens4agents-0.0.1.vsix" --force >/dev/null 2>&1
+      --install-extension "$(ls "$REPO"/patchlens4agents-*.vsix | sort -V | tail -1)" --force >/dev/null 2>&1
     nice -n 15 code --user-data-dir "$SHOTS_HOME/user" --extensions-dir "$SHOTS_HOME/ext" \
       --disable-gpu --password-store=basic --disable-workspace-trust --new-window "$folder" >/dev/null 2>&1 &
     sleep 8
