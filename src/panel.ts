@@ -21,7 +21,7 @@ import { fileOutline, listDir } from "./tree";
 import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
 import { addApproval, INDEX_KIND, judge, readApprovals } from "./approvals";
 import { addInput, readInputs } from "./inputs";
-import { missingWhys, parseNote, readNotes, stagedDrift, type CommitNote, type ReadNote } from "./commits";
+import { missingWhys, parseNote, readNotes, driftAcross, type CommitNote, type ReadNote } from "./commits";
 import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, pushTarget, reposOf, stagedChanges } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
@@ -261,11 +261,12 @@ export class LensPanel {
     };
   }
 
-  /** Staged now vs described in precommit.yaml, by file and symbol; "" when they match. */
+  /** Staged now vs described in precommit.yaml, by file and symbol, in every
+   *  repository of the lens: what is staged in another one was never shown
+   *  to him (third audit, G2). "" when they match. */
   private async drift(pre: CommitNote, lens: Lens): Promise<string | undefined> {
-    const repo = (await reposOf(this.base, lens.repos)).find((r) => r.name === (pre.repo ?? ""));
-    if (!repo) return undefined;
-    return stagedDrift(await stagedChanges(repo.dir), pre.changes) || undefined;
+    const all = await Promise.all((await reposOf(this.base, lens.repos)).map(async (r) => ({ name: r.name, staged: await stagedChanges(r.dir) })));
+    return driftAcross(all, pre) || undefined;
   }
 
   /** He pressed "Approve" on drawing `gen`: record exactly what that drawing
@@ -319,6 +320,9 @@ export class LensPanel {
 
   /** A commit's changes per symbol from git, with the note's whys and tiles. */
   private async sendCommit(repo: string, sha: string, gen: number): Promise<void> {
+    // Only a commit the host itself listed: the tab's message is not trusted
+    // with a revision or a folder (third audit, S1).
+    if (!this.commitList.some((c) => c.repo === repo && c.sha === sha)) return;
     const dir = repo ? path.join(this.base, repo) : this.base;
     const note = this.noteFor(sha);
     const changes = await commitChanges(dir, sha);
@@ -348,6 +352,10 @@ export class LensPanel {
 
   /** The diff of one change: the file's hunks that touch the symbol's lines. */
   private async sendDiff(m: Extract<ToHost, { type: "diff" }>): Promise<void> {
+    const known = m.sha === "staged"
+      ? (await reposOf(this.base, this.lens?.repos ?? [])).some((r) => r.name === m.repo)
+      : this.commitList.some((c) => c.repo === m.repo && c.sha === m.sha);
+    if (!known) return;
     const dir = m.repo ? path.join(this.base, m.repo) : this.base;
     const text = await fileDiffText(dir, m.sha, m.path, 3);
     this.post({ type: "diff", gen: m.gen, key: m.key, html: renderUnified(text, m.start, m.end) });

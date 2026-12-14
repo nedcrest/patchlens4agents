@@ -73,6 +73,11 @@ export function judge(
   // Nothing to compare is never "ok": with no repository found, every old
   // approval would hold forever.
   if (!Object.keys(heads).length) return { ok: false, why: "no repository found for this lens — nothing to judge the approval against", approval: latest };
+  // A repository in what he approved that is not found now (a git error, a
+  // listing too big, removed from repos:) is stale — never skipped (G4).
+  for (const repo of Object.keys(latest.heads)) {
+    if (!(repo in heads)) return { ok: false, why: `stale: ${repo || "the repository"} was part of what he approved and is not found now`, approval: latest };
+  }
   for (const [repo, head] of Object.entries(heads)) {
     const seen = latest.heads[repo];
     const name = repo || "the repository";
@@ -86,6 +91,9 @@ export function judge(
   if (kind === "commit" && now.index) {
     if (latest.indexKind !== INDEX_KIND) {
       return { ok: false, why: "recorded by an older PatchLens, which saw the staging differently — reload the window and approve again", approval: latest };
+    }
+    for (const repo of Object.keys(latest.index ?? {})) {
+      if (!(repo in now.index)) return { ok: false, why: `stale: the staging of ${repo || "the repository"} cannot be read now`, approval: latest };
     }
     for (const [repo, tree] of Object.entries(now.index)) {
       if (latest.index?.[repo] !== tree) return { ok: false, why: `stale: what is staged in ${repo || "the repository"} changed after he approved`, approval: latest };

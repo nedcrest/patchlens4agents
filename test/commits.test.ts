@@ -33,3 +33,12 @@ test("stagedDrift: what is staged but not described, and the reverse", () => {
   assert.equal(stagedDrift([{ path: "a.ts", symbol: "f" }, { path: "b.ts" }], [{ path: "a.ts", symbol: "f" }, { path: "c.ts", symbol: "g" }]),
     "staged but not described: b.ts; described but not staged: c.ts › g");
 });
+
+test("driftAcross: staged in another repository of the lens is drift — he was never shown it (G2)", async () => {
+  const { driftAcross } = await import("../src/commits");
+  const pre = { repo: "a", changes: [{ path: "x.py", symbol: "f" }] };
+  assert.equal(driftAcross([{ name: "a", staged: [{ path: "x.py", symbol: "f" }] }, { name: "b", staged: [] }], pre), "");
+  assert.match(driftAcross([{ name: "a", staged: [{ path: "x.py", symbol: "f" }] }, { name: "b", staged: [{ path: "unseen.txt" }] }], pre),
+    /^b has 1 staged change the pre-commit does not describe$/);
+  assert.match(driftAcross([{ name: "a", staged: [] }], pre), /described but not staged: x\.py › f/);
+});

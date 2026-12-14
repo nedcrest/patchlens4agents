@@ -386,3 +386,28 @@ test("place + init: with no .analysis, init asks for a choice, then makes it in 
   assert.match(readFileSync(r.stdout.trim(), "utf8"), /^repos: \[web\]/m);          // above the repository: repos: written, or approvals never pass
   assert.doesNotMatch(readFileSync(path.join(repo, ".analysis/T-1-x/lens/analysis.yaml"), "utf8"), /^repos:/m);
 });
+
+test("gate: the first commit of a fresh repository can be approved; a linked worktree is not judged as the main one (G3, G1)", async () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-gate-"));
+  const g = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8" });
+  g(base, "init", "-q", "-b", "main"); g(base, "config", "user.email", "t@example.com"); g(base, "config", "user.name", "t");
+  const lensDir = path.join(base, ".analysis/T-9-x/lens");
+  mkdirSync(lensDir, { recursive: true });
+  writeFileSync(path.join(lensDir, "analysis.yaml"), head + "      - { title: f, summary: s, path: x.py }\n");
+  writeFileSync(path.join(base, ".git/info/exclude"), ".analysis\n");
+  writeFileSync(path.join(base, "x.py"), "x = 1\n");
+  g(base, "add", "x.py");
+  const appr = (cwd: string) => spawnSync(process.execPath, [cli, "approved", "commit", "--lens", lensDir], { cwd, env: { ...process.env, PWD: cwd }, encoding: "utf8" });
+  // As the tab records it: HEAD unborn, the staging hashed.
+  const tree = (await indexOf(base, []))[""];
+  writeFileSync(path.join(lensDir, "approvals.jsonl"), JSON.stringify({ kind: "commit", at: "t", heads: { "": "unborn" }, commits: [], index: { "": tree }, indexKind: "ls-files-sha1" }) + "\n");
+  let r = appr(base);
+  assert.equal(r.status, 0, r.stdout);                               // G3: was "no repository found" forever
+
+  g(base, "commit", "-qm", "first");
+  const wt = path.join(path.dirname(base), path.basename(base) + "-wt");
+  g(base, "worktree", "add", "-q", wt, "-b", "T-9-x");
+  r = appr(wt);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /which this lens does not judge/);          // G1: the worktree is not the judged checkout
+});

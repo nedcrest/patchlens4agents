@@ -154,3 +154,17 @@ test("no default branch found: no task commits, never all history", async () => 
   writeFileSync(path.join(dir, "a.py"), "a = 3\n"); commit("task");
   assert.deepEqual((await taskCommits(dir)).map((c) => c.subject), ["task"]);
 });
+
+test("a revision is never read as an option: --output=… writes nothing (S1)", async () => {
+  const { commitChanges, fileDiffText } = await import("../src/git");
+  const { mkdtempSync: mk, existsSync: ex } = await import("node:fs");
+  const { spawnSync: sp } = await import("node:child_process");
+  const { tmpdir: td } = await import("node:os");
+  const p = await import("node:path");
+  const repo = mk(p.join(td(), "patchlens-eoo-"));
+  sp("git", ["-C", repo, "init", "-q"]);
+  const target = p.join(repo, "written-by-git.txt");
+  await commitChanges(repo, `--output=${target}`).catch(() => undefined);
+  await fileDiffText(repo, `--output=${target}`, "x.py");
+  assert.equal(ex(target), false);
+});

@@ -525,6 +525,19 @@ const isStage = (s: unknown): s is Stage => s === "commit" || s === "push" || s 
 /** Whether his latest approval of a stage holds for exactly what is there now —
  *  the one check `approved` and `wait` share. */
 async function stageVerdict(dir: string, base: string, repos: string[], kind: Stage): Promise<Verdict> {
+  // The repository the agent stands in must be one the approval judges: a
+  // linked worktree or a nested repository would otherwise stay ✓ for anything
+  // committed there (third audit, G1).
+  const here = await repoHere();
+  if (here) {
+    const real = (p: string) => fs.realpath(p).catch(() => path.resolve(p));
+    const top = async (d: string) => real((await promisify(execFile)("git", ["-C", d, "rev-parse", "--show-toplevel"]).catch(() => ({ stdout: d }))).stdout.trim());
+    const judged = await Promise.all((await reposOf(base, repos)).map((r) => top(r.dir)));
+    const h = await real(here);
+    if (judged.length && !judged.includes(h)) {
+      return { ok: false, why: `you are in ${here}, which this lens does not judge (it judges ${judged.join(", ")}) — work in the task's repository, or list this one in repos:` };
+    }
+  }
   const now = {
     index: kind === "commit" ? await indexOf(base, repos) : undefined,
     text: kind === "pr" ? await fs.readFile(path.join(dir, "pr.md"), "utf8").catch(() => undefined) : undefined,

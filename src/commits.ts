@@ -102,6 +102,18 @@ export function missingWhys(note: CommitNote): string[] {
   return out;
 }
 
+/** Drift across every repository of the lens: in precommit.yaml's own repo,
+ *  staged vs described; in any other, anything staged at all — he was never
+ *  shown it (third audit, G2). "" when nothing drifted. */
+export function driftAcross(stagedByRepo: { name: string; staged: { path: string; symbol?: string }[] }[], pre: { repo?: string; changes: { path: string; symbol?: string }[] }): string {
+  const parts: string[] = [];
+  for (const r of stagedByRepo) {
+    if (r.name === (pre.repo ?? "")) { const d = stagedDrift(r.staged, pre.changes); if (d) parts.push(d); }
+    else if (r.staged.length) parts.push(`${r.name || "the base repository"} has ${r.staged.length} staged change${r.staged.length === 1 ? "" : "s"} the pre-commit does not describe`);
+  }
+  return parts.join("; ");
+}
+
 /** What is staged vs what the agent described in precommit.yaml, by file and
  *  symbol: "" when they match. He cannot approve what he was not shown. */
 export function stagedDrift(staged: { path: string; symbol?: string }[], told: { path: string; symbol?: string }[]): string {

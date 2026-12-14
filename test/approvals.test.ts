@@ -48,3 +48,12 @@ test("an approval from an older PatchLens says so, rather than 'the staging chan
   await addApproval(dir, { kind: "commit", at: "t", heads: { "": "aaa" }, commits: [], index: { "": "efff1cd" } });
   assert.match(judge(await readApprovals(dir), "commit", { "": "aaa" }, { index: { "": "7f85e40" } }).why, /older PatchLens/);
 });
+
+test("a repository in what he approved and not found now is stale, never skipped (G4)", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "patchlens-appr-"));
+  await addApproval(dir, { kind: "commit", at: "t", heads: { a: "aaa", b: "bbb" }, commits: [], index: { a: "t1", b: "t2" }, indexKind: "ls-files-sha1" });
+  const all = await readApprovals(dir);
+  assert.equal(judge(all, "commit", { a: "aaa", b: "bbb" }, { index: { a: "t1", b: "t2" } }).ok, true);
+  assert.match(judge(all, "commit", { a: "aaa" }, { index: { a: "t1" } }).why, /b was part of what he approved and is not found now/);
+  assert.match(judge(all, "commit", { a: "aaa", b: "bbb" }, { index: { a: "t1" } }).why, /staging of b cannot be read now/);
+});

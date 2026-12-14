@@ -189,7 +189,7 @@ function names(nodes: OutlineNode[], prefix = "", out = new Set<string>()): Set<
 export async function commitChanges(repo: string, sha: string): Promise<SymbolChange[]> {
   // A merge is shown against its first parent — the combined diff (--cc) has
   // another format, and the note of a merge had no changes at all.
-  const diff = parseDiff(await git(repo, ["show", "--format=", "-U0", "--no-color", "--find-renames", "--no-ext-diff", "--diff-merges=first-parent", sha]));
+  const diff = parseDiff(await git(repo, ["show", "--format=", "-U0", "--no-color", "--find-renames", "--no-ext-diff", "--diff-merges=first-parent", "--end-of-options", sha]));
   const parent = (await gitOk(repo, ["rev-parse", `${sha}^`]))?.trim();
   return changesOf(repo, diff, (p) => `${sha}:${p}`, parent ? (p) => `${parent}:${p}` : undefined);
 }
@@ -278,16 +278,20 @@ export async function commitMessage(repo: string, sha: string): Promise<CommitMe
 export async function fileDiffText(repo: string, sha: string, file: string, context = 3): Promise<string> {
   const args = sha === "staged"
     ? ["diff", "--cached", `-U${context}`, "--no-color", "--no-ext-diff", "--", file]
-    : ["show", "--format=", `-U${context}`, "--no-color", "--no-ext-diff", sha, "--", file];
+    : ["show", "--format=", `-U${context}`, "--no-color", "--no-ext-diff", "--end-of-options", sha, "--", file];
   return (await gitOk(repo, args)) ?? "";
 }
+
+/** The HEAD of a repository with no commit yet. */
+export const UNBORN = "unborn";
 
 /** Each task repository's HEAD: what an approval names and is judged against. */
 export async function headsOf(base: string, repos: string[]): Promise<Record<string, string>> {
   const heads: Record<string, string> = {};
   for (const r of await reposOf(base, repos)) {
-    const h = (await gitOk(r.dir, ["rev-parse", "HEAD"]))?.trim();
-    if (h) heads[r.name] = h;
+    // A fresh repository has no HEAD yet: it is still judged ("unborn"), or
+    // its first commit could never be approved (third audit, G3).
+    heads[r.name] = (await gitOk(r.dir, ["rev-parse", "--verify", "-q", "HEAD"]))?.trim() || UNBORN;
   }
   return heads;
 }
@@ -327,7 +331,13 @@ export async function reposOf(base: string, named: string[] = []): Promise<{ nam
   if (top) {
     const real = (p: string) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
     const t = real(top), b = real(base);
-    if (b === t || b.startsWith(t + path.sep)) return [{ name: "", dir: base }];
+    if (b === t || b.startsWith(t + path.sep)) {
+      // Repositories named in repos: under a base that is itself one (nested
+      // repos, submodules) are judged too, not silently ignored (G1).
+      const out = [{ name: "", dir: base }];
+      for (const n of named) if (n && await isRepo(path.join(base, n)) && real(path.join(base, n)) !== t) out.push({ name: n, dir: path.join(base, n) });
+      return out;
+    }
   }
   const out: { name: string; dir: string }[] = [];
   for (const n of named) {
