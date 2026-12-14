@@ -110,16 +110,20 @@ test("hooks: installed, they remind at commit and push, and never block", () => 
   mkdirSync(path.join(base, ".analysis/SHOP-5-demo/lens"), { recursive: true });
   // The lens names its task, and the branch is named after it: that is what
   // makes the branch's commits the task's.
-  writeFileSync(path.join(base, ".analysis/SHOP-5-demo/lens/analysis.yaml"), head.replace("title: t", "task: SHOP-5\ntitle: t") + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  writeFileSync(path.join(base, ".analysis/SHOP-5-demo/lens/analysis.yaml"), head.replace("title: t", "task: SHOP-5\ntitle: t") +
+    "      - { title: f, summary: s, path: x.py, symbol: f }\n      - { title: orders model, summary: s, dbt: orders }\n");
+  mkdirSync(path.join(base, "models"), { recursive: true });
   writeFileSync(path.join(base, ".git/info/exclude"), ".analysis\n");
   const inst = spawnSync(process.execPath, [cli, "hooks", "install"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
   assert.equal(inst.status, 0, inst.stderr);
   writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n\n\ndef g():\n    pass\n");
+  writeFileSync(path.join(base, "models/orders.sql"), "select 1\n");
   g("add", "-A");
   const commit = g("commit", "-m", "change f, add g");
-  assert.equal(commit.status, 0);
-  assert.match(commit.stderr, /PatchLens · staged 2 changes; touches f/);
-  assert.match(commit.stderr, /not in the lens: x\.py › g/);
+  assert.equal(commit.status, 0);                                   // a reminder, never a gate
+  assert.match(commit.stderr, /PatchLens · staged 3 changes; touches orders model, f/);   // a dbt: tile is found by its file
+  assert.match(commit.stderr, /not in the lens: x\.py › g\n/);
+  assert.match(commit.stderr, /commit NOT approved in the lens — not approved/);
   assert.match(commit.stderr, /has no note yet: patchlens note-commit/);
   const bare = mkdtempSync(path.join(tmpdir(), "patchlens-remote-"));
   spawnSync("git", ["init", "-q", "--bare", bare]);
@@ -239,6 +243,7 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   const r2 = await w2;
   assert.equal(r2.code, 0, r2.out);
   assert.match(r2.out, /^APPROVED commit — a wake-up, not a licence/m);
+  assert.match(r2.out, /but 1 comment from him still open: read them first/);   // c1 is still open
 
   // Something else staged: the approval is stale, so it waits — and times out.
   writeFileSync(path.join(base, "x.py"), "def f():\n    return 3\n");
@@ -327,4 +332,16 @@ test("check: a dbt model name used twice warns once and says which file the lens
 
   writeFileSync(path.join(lens, "analysis.yaml"), head + "      - { title: a, summary: s, path: shop/models/orders.sql }\n");
   assert.doesNotMatch(run("check", lens).stdout, /is the name of/);
+});
+
+test("check: no repository found is a warning once the lens does git work, a note before", () => {
+  const lens = layout(head + "      - { title: a, summary: s, path: repo/x.py, symbol: Loader.login }\n");
+  const base = path.resolve(lens, "../../..");
+  mkdirSync(path.join(base, "svc/.git"), { recursive: true });   // looks like a repository to the hint
+  let r = run("check", lens);
+  assert.match(r.stdout, /note: no git repository found: .* has no 'repos:'/);
+  assert.match(r.stdout, /0 warnings/);
+  writeFileSync(path.join(lens, "precommit.yaml"), "version: 1\ncommit: staged\nchanges: []\n");
+  r = run("check", lens);
+  assert.match(r.stdout, /⚠ no git repository found: .* List the task's repositories: repos: \[svc\]/);
 });

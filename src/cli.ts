@@ -13,7 +13,7 @@
 // Output is for an agent to read: problems first, one line per item, no colour
 // unless the output is a terminal.
 
-import { dbtModels } from "./resolve/dbt";
+import { dbtFile, dbtModels } from "./resolve/dbt";
 import { lineageTiles, readLineage, type Lineage } from "./lineage";
 import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
@@ -62,7 +62,7 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
                                            commits without a note, whys owed before a push) and never block
 
   --root <dir>    the .analysis folder to use (default: the nearest one up from here)
-  --lens <dir>    the task folder (default: git config patchlens.lens, else the branch name SHOP-1234-… in .analysis)
+  --lens <dir>    the task folder (default: the branch name SHOP-1234-… in .analysis, else git config patchlens.lens)
 
 Exit code: 0 clean, 1 problems found, 2 usage error.`;
 
@@ -192,6 +192,21 @@ async function checkOne(file: string): Promise<number> {
     warnings.push(...style(t));
   }
 
+  // 4. Repositories: with none found, no approval can ever pass (the audit, 2026-12-14).
+  let noRepo: string | undefined;
+  if (!(await reposOf(base, lens.repos)).length) {
+    const under = (await fs.readdir(base, { withFileTypes: true }).catch(() => []))
+      .filter((e) => e.isDirectory() && existsSync(path.join(base, e.name, ".git"))).map((e) => e.name);
+    noRepo = (lens.repos.length
+      ? `no git repository found: 'repos: [${lens.repos.join(", ")}]' names none under ${base} — approvals, commits and the PR draft will not work`
+      : `no git repository found: ${base} is not one, and the lens has no 'repos:' — approvals, commits and the PR draft will not work. ` +
+        (under.length ? `List the task's repositories: repos: [${under.slice(0, 4).join(", ")}${under.length > 4 ? ", …" : ""}]` : "Add 'repos: [<folder>, …]' with the task's repositories"));
+    // A read-only lens never commits: then it is a note, not a warning.
+    const lensDir = path.dirname(file);
+    const gitWork = lens.repos.length > 0 || lens.since.size > 0 || ["precommit.yaml", "commits", "approvals.jsonl", "pr.md"].some((f) => existsSync(path.join(lensDir, f)));
+    if (gitWork) warnings.push(noRepo);
+  }
+
   const notes = await checkNotes(path.dirname(file), lens);
   problems.push(...notes.problems);
   warnings.push(...notes.warnings);
@@ -206,6 +221,7 @@ async function checkOne(file: string): Promise<number> {
   for (const w of warnings) console.log(`  ${yellow("⚠")} ${w}`);
   for (const l of lines) console.log(`  ${green("✓")} ${l}`);
   if (lin) console.log(lineageReport(lin));
+  if (noRepo && !warnings.includes(noRepo)) console.log(dim(`  note: ${noRepo}`));
   console.log(`  ${ok} resolved, ${problems.length} problem${problems.length === 1 ? "" : "s"}, ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`);
   return problems.length;
 }
@@ -285,7 +301,7 @@ async function loadLensIn(dir: string): Promise<{ lens: Lens; base: string } | u
   return { lens: parseLens(await fs.readFile(file, "utf8"), file), base: baseOfLens(file) };
 }
 
-const NO_LENS = "no lens for this: pass --lens <task folder>, or work on a branch named after the task (SHOP-1234-…) with its folder in .analysis";
+const NO_LENS = "no lens for this: pass --lens <task folder>, work on a branch named after the task (SHOP-1234-…) with its folder in .analysis, or set git config patchlens.lens <task folder>";
 
 async function commits(args: Args): Promise<number> {
   const dir = await lensDirFor(args);
@@ -550,16 +566,18 @@ async function waitCmd(args: Args): Promise<number> {
   const deadline = Date.now() + parseDuration(typeof args.timeout === "string" ? args.timeout : "30m");
   const seen = new Set((await readInputs(dir)).map((x) => x.id));
   for (;;) {
-    if ((await stageVerdict(dir, loaded.base, loaded.lens.repos, kind)).ok) return wokeApproved(kind);
+    // A comment first: he may have commented and approved in one go; the agent reads it before acting.
     const fresh = await newComments(dir, seen);
     if (fresh.length) return wokeComment(fresh);
+    if ((await stageVerdict(dir, loaded.base, loaded.lens.repos, kind)).ok) return wokeApproved(kind, (await readInputs(dir)).filter((x) => x.status === "open").length);
     if (Date.now() > deadline) return wokeTimeout(kind, args.timeout);
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
 
-function wokeApproved(kind: Stage): number {
+function wokeApproved(kind: Stage, open = 0): number {
   console.log(`APPROVED ${kind} — a wake-up, not a licence: now run \`patchlens approved ${kind}\` on its own and act only if it exits 0`);
+  if (open) console.log(`  but ${open} comment${open === 1 ? "" : "s"} from him still open: read them first (patchlens inputs) — act on them or answer before you ${kind === "pr" ? "open the PR" : kind}`);
   return 0;
 }
 
@@ -643,15 +661,23 @@ async function hook(args: Args): Promise<number> {
       const repoName = path.relative(loaded.base, repo);
       const full = (p: string) => (repoName ? `${repoName}/${p}` : p);
       const tiles = [...loaded.lens.byId.values()];
+      // A dbt tile names its model, not its file: find the file, as the tab does.
+      const fileOf = new Map<string, string | undefined>();
+      for (const x of tiles) {
+        if (x.path) fileOf.set(x.id, x.path);
+        else if (x.dbt) { const abs = await dbtFile(loaded.base, x.dbt); fileOf.set(x.id, abs && path.relative(loaded.base, abs).split(path.sep).join("/")); }
+      }
       const hit = new Set<string>(), outside: string[] = [];
       for (const c of staged) {
-        const t = tiles.find((x) => x.path === full(c.path) && (!x.symbol || !c.symbol || x.symbol === c.symbol || c.symbol.endsWith("." + x.symbol)));
+        const t = tiles.find((x) => fileOf.get(x.id) === full(c.path) && (!x.symbol || !c.symbol || x.symbol === c.symbol || c.symbol.endsWith("." + x.symbol)));
         if (t) hit.add(t.title); else outside.push(`${c.path}${c.symbol ? " › " + c.symbol : ""}`);
       }
       say(`staged ${staged.length} change${staged.length === 1 ? "" : "s"}${hit.size ? `; touches ${[...hit].join(", ")}` : ""}`);
       const open = (await readInputs(dir)).filter((x) => x.status === "open");
       if (open.length) say(`${open.length} comment${open.length === 1 ? "" : "s"} from him still open: patchlens inputs`);
       if (outside.length) say(`not in the lens: ${outside.slice(0, 5).join("; ")}${outside.length > 5 ? "; …" : ""}`);
+      const v = await stageVerdict(dir, loaded.base, loaded.lens.repos, "commit");
+      say(v.ok ? "commit approved in the lens" : `commit NOT approved in the lens — ${v.why}. An agent commits only after \`patchlens approved commit\` exits 0`);
     } else if (name === "post-commit") {
       const short = (await promisify(execFile)("git", ["-C", repo, "rev-parse", "--short", "HEAD"])).stdout.trim();
       if (!existsSync(path.join(dir, "commits", `${short}.yaml`))) {
