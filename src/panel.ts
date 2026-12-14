@@ -8,7 +8,7 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import MarkdownIt from "markdown-it";
+import { md } from "./markdown";
 import { diffLines } from "diff";
 import * as vscode from "vscode";
 import { parseLens, type Group, type Lens, type Tile } from "./lens";
@@ -26,7 +26,7 @@ import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommi
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
-const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
+
 
 export class LensPanel {
   private static open = new Map<string, LensPanel>();

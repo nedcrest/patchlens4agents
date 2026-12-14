@@ -44,8 +44,15 @@ export class LensesView implements vscode.TreeDataProvider<LensNode> {
       const item = new vscode.TreeItem(node.taskDir,
         node.files.length > 1 ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
       item.description = main.broken ? "cannot be read" : main.title;
-      item.tooltip = new vscode.MarkdownString(
-        `**${main.title}**\n\n${main.broken ? `⚠ ${main.broken}\n\n` : ""}\`${path.join(node.root, node.taskDir)}\``);
+      // The title and the error are text written by an agent: appended as
+      // plain text, so markdown in them (a remote image) is never rendered on
+      // hover (third audit, S3).
+      const tip = new vscode.MarkdownString();
+      tip.appendText(main.title);
+      if (main.broken) tip.appendText(`\n\n⚠ ${main.broken}`);
+      tip.appendText("\n\n");
+      tip.appendCodeblock(path.join(node.root, node.taskDir), "text");
+      item.tooltip = tip;
       item.iconPath = new vscode.ThemeIcon(main.broken ? "warning" : "telescope");
       item.contextValue = "lens";
       item.command = { command: "patchlens.openLens", title: "Open", arguments: [main.uri] };
