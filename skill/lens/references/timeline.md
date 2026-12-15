@@ -43,9 +43,18 @@ Everything here was found by running the timeline end to end in a sandbox
 
 - First line: the title, as `# <TASK-ID>: <what it does>`.
 - Written for a reviewer who has not seen the lens: no "he asked", no "the
-  lens", no tile ids. Why → what changes → tests → what the reviewer should
-  look at (behaviour changes, risks).
-- If his work rules give a PR format, use it.
+  lens", no tile ids.
+- **Which format**, the first that exists:
+  1. what he says in the conversation, or his rules (CLAUDE.md) say for this
+     repository;
+  2. the repository's template — `.github/pull_request_template.md`
+     (or `PULL_REQUEST_TEMPLATE.md`, also in `docs/` or the root, or a
+     `.github/PULL_REQUEST_TEMPLATE/` folder — several there: ask him which).
+     It is the team's contract: keep its headings and checkboxes, and fill
+     each the way the built-in template writes;
+  3. his own template: the file `git config patchlens.prTemplate` names (an
+     absolute path; set globally, or in one repository);
+  4. the built-in one, `references/pr-template.md`.
 - The approval holds for the text he read: edit it after his approval and the
   approval goes stale — ask again.
 

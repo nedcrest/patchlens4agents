@@ -195,8 +195,9 @@ you act**. Details and edge cases: `references/timeline.md`.
 4. **Update the analysis lens** where its captions describe code that is now
    different; `patchlens check`.
 5. **Before pushing**: `patchlens commits` — every commit ✓; `patchlens
-   pr-draft`, edit `lens/pr.md` for a reviewer (see references). **Stop: he
-   approves the push and the PR.**
+   pr-draft`, then rewrite `lens/pr.md` for a reviewer: the repository's PR
+   format, else `references/pr-template.md` (the order is in
+   `references/timeline.md`). **Stop: he approves the push and the PR.**
 6. **`patchlens approved push` = 0 → push.** Then **`patchlens approved pr` =
    0 →** the draft PR, exactly as in `references/timeline.md`. One stage at a
    time: `wait --for push`, push, then `wait --for pr`.

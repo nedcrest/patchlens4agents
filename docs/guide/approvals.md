@@ -45,6 +45,12 @@ The title and text the agent drafted for the pull request, as a reviewer will
 read them, and **Approve PR (draft)**. The agent opens it as a **draft** and
 never marks it ready or merges it — that stays yours.
 
+The text follows your repository's pull request template when it has one
+(`.github/pull_request_template.md`). Otherwise the agent uses yours — point
+`git config patchlens.prTemplate` at a file, globally or in one repository —
+or the built-in one: the problem first, then the decisions worth a second
+look, then how it was validated.
+
 ![The PR view, scrolled down: the PR text's sections What changes, Tests and For the reviewer, and under them Approve PR (draft).](img/pr.png)
 
 ## When an approval stops holding
