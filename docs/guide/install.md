@@ -12,9 +12,14 @@ You need Node.js 20 or newer, git and VS Code.
 git clone <this repository> patchlens4agents
 cd patchlens4agents
 npm install
-npm run package
-code --install-extension patchlens4agents-0.1.0.vsix
+npm run install-local
 ```
+
+`install-local` packages the extension, installs it into VS Code, and checks
+that the extension and the `patchlens` command (`dist/patchlens.js`) carry the
+same build id. Run it again after every update, then reload the VS Code window:
+an approval records the build of the tab that gave it, and a command on another
+build disagrees with it.
 
 Then put the command where an agent's shell finds it, and the skill where your
 agent reads skills from. For Claude Code:
