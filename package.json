@@ -110,6 +110,11 @@
         "category": "PatchLens"
       },
       {
+        "command": "patchlens.chooseLang",
+        "title": "Choose the Lens Language",
+        "category": "PatchLens"
+      },
+      {
         "command": "patchlens.openSchema",
         "title": "Open Lens Schema",
         "category": "PatchLens"
@@ -170,6 +175,14 @@
           "type": "boolean",
           "default": true,
           "description": "Open a lens as soon as an agent writes it."
+        },
+        "patchlens.lensLanguage": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "pattern": "^([a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*)?$",
+          "patternErrorMessage": "A language code: uk, de, pt-BR — or empty for English.",
+          "markdownDescription": "The language agents write a lens's explanations in — the extract, captions, the reasons for changes: `uk`, `de`, `pt-BR`… Empty is English. Paths, names, code and technical terms stay English. Stored in `git config --global patchlens.lang`, which `patchlens init` reads; set there in a terminal, it shows here at the next start."
         },
         "patchlens.maxSnippetLines": {
           "type": "number",

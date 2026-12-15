@@ -38,10 +38,11 @@ installed, `mdbook serve docs/guide` shows it as a book.)
 PatchLens is a viewer, not a code scanner: it shows what the agent found and
 never searches or indexes your code itself.
 
-**In your language.** `git config --global patchlens.lang uk` (or a line in
-your agent's instructions) and the agent writes the lens's explanations in
-Ukrainian, or any language you name. Paths, names, code and technical terms stay
-English, so you still recognise them in your colleagues' code.
+**In your language.** Pick a language under **Lens language** in the side
+panel's settings (or `git config --global patchlens.lang uk`), and the agent
+writes the lens's explanations in Ukrainian, or any language you name. Paths,
+names, code and technical terms stay English, so you still recognise them in
+your colleagues' code.
 [More](docs/guide/analysis.md#the-lens-in-your-language).
 
 ## What's in this repository

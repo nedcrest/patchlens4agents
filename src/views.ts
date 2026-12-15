@@ -5,6 +5,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { analysisRoots, findLenses, type LensFile } from "./discover";
+import { LANGS, readLang } from "./lang";
 
 type LensNode =
   | { type: "task"; taskDir: string; root: string; files: LensFile[] }
@@ -75,6 +76,7 @@ type SettingNode =
   | { type: "root"; path: string }
   | { type: "addRoot" }
   | { type: "autoOpen" }
+  | { type: "lang" }
   | { type: "schema" }
   | { type: "all" };
 
@@ -82,14 +84,16 @@ export class SettingsView implements vscode.TreeDataProvider<SettingNode> {
   private changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
   private roots: string[] = [];
+  private lang = "";
 
   async refresh(): Promise<void> {
     this.roots = await analysisRoots();
+    this.lang = await readLang();
     this.changed.fire();
   }
 
   getChildren(node?: SettingNode): SettingNode[] {
-    if (!node) return [{ type: "roots" }, { type: "autoOpen" }, { type: "schema" }, { type: "all" }];
+    if (!node) return [{ type: "roots" }, { type: "autoOpen" }, { type: "lang" }, { type: "schema" }, { type: "all" }];
     if (node.type === "roots") return [...this.roots.map((p) => ({ type: "root" as const, path: p })), { type: "addRoot" }];
     return [];
   }
@@ -122,6 +126,14 @@ export class SettingsView implements vscode.TreeDataProvider<SettingNode> {
         i.iconPath = new vscode.ThemeIcon(on ? "check" : "circle-large-outline");
         i.command = { command: "patchlens.toggleAutoOpen", title: "Toggle" };
         i.tooltip = "When an agent writes a new lens, open its tab right away.";
+        return i;
+      }
+      case "lang": {
+        const name = LANGS.find((l) => l.code === this.lang)?.name ?? this.lang;
+        const i = new vscode.TreeItem(`Lens language: ${this.lang ? name : "English"}`);
+        i.iconPath = new vscode.ThemeIcon("globe");
+        i.command = { command: "patchlens.chooseLang", title: "Choose the lens language" };
+        i.tooltip = "The language agents write a new lens's explanations in. Paths, names, code and technical terms stay English. Stored in git config --global patchlens.lang.";
         return i;
       }
       case "schema": {

@@ -26,16 +26,22 @@ itself.
 
 The agent writes the lens's explanations — the extract, group titles and
 summaries, captions, the reasons for proposed changes — in English unless you
-ask otherwise. To read them in your language:
+ask otherwise. Each lens carries its own language (`lang:` in its file); what
+you choose here is the default for **new** lenses. To choose it:
 
-```bash
-git config --global patchlens.lang uk     # every new lens, in every repository
-git config patchlens.lang de              # only in this repository
-```
+- in the PatchLens side panel, **Settings › Lens language**, or the
+  **PatchLens: Lens language** setting in VS Code's settings;
+- or in a terminal — the same value, which the agents read:
 
-or tell your agent ("write my lenses in Ukrainian") in its instructions. A
-lens already written changes when its `lang:` line does and the agent rewrites
-the prose; ask it to.
+  ```bash
+  git config --global patchlens.lang uk     # every new lens, in every repository
+  git config patchlens.lang de              # only in this repository
+  ```
+
+- or tell your agent ("write my lenses in Ukrainian") in its instructions.
+
+A lens already written keeps its language; ask the agent to switch it, and it
+changes the `lang:` line and rewrites the prose.
 
 What stays English whatever you choose: file paths, symbol and model names,
 the code, and technical terms inside the sentences — *fan-out*,

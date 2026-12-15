@@ -14,6 +14,7 @@ import { LensesView, SettingsView } from "./views";
 import { BUILD } from "./build";
 import { readPlace, writePlace, type Place } from "./place";
 import { readFileSync } from "node:fs";
+import { LANGS, readLang, validLang, writeLang } from "./lang";
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const lenses = new LensesView();
@@ -111,20 +112,48 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       const cfg = vscode.workspace.getConfiguration("patchlens");
       await cfg.update("autoOpen", !cfg.get<boolean>("autoOpen", true), vscode.ConfigurationTarget.Global);
     }),
+    vscode.commands.registerCommand("patchlens.chooseLang", async () => {
+      const now = await readLang();
+      const items = [...LANGS.map((l) => ({ label: l.name, description: l.code || undefined, code: l.code, picked: l.code === now })),
+        { label: "Other…", description: "any language code", code: undefined as string | undefined, picked: false }];
+      const pick = await vscode.window.showQuickPick(items, { title: "The language of a lens's explanations", placeHolder: `Now: ${now || "English"} — paths, names, code and terms stay English` });
+      if (!pick) return;
+      const code = pick.code ?? await vscode.window.showInputBox({ title: "Language code", prompt: "uk, de, pt-BR…", value: now, validateInput: (v) => (validLang(v.trim()) ? undefined : "a language code: uk, de, pt-BR") });
+      if (code === undefined) return;
+      await setLang(code.trim());
+    }),
     vscode.commands.registerCommand("patchlens.openSchema", () =>
       vscode.window.showTextDocument(vscode.Uri.joinPath(ctx.extensionUri, "schema", "lens.schema.json"))),
     vscode.commands.registerCommand("patchlens.openSettings", () =>
       vscode.commands.executeCommand("workbench.action.openSettings", `@ext:${ctx.extension.id}`)),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("patchlens.analysisRoots")) void rewatch();
+      if (e.affectsConfiguration("patchlens.lensLanguage")) {
+        const v = (vscode.workspace.getConfiguration("patchlens").get<string>("lensLanguage") ?? "").trim();
+        void readLang().then((now) => (v === now ? settings.refresh() : setLang(v)));
+      } else if (e.affectsConfiguration("patchlens.analysisRoots")) void rewatch();
       else if (e.affectsConfiguration("patchlens")) void settings.refresh();
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void rewatch()),
     vscode.commands.registerCommand("patchlens.choosePlace", () => choosePlace(true)),
   );
 
+  /** One store, git config: the setting and the side panel both write it, and
+   *  the setting is brought in line with it when VS Code starts. */
+  async function setLang(code: string): Promise<void> {
+    try { await writeLang(code); }
+    catch (e) { void vscode.window.showErrorMessage(`PatchLens: ${e instanceof Error ? e.message : e}`); return; }
+    const cfg = vscode.workspace.getConfiguration("patchlens");
+    if ((cfg.get<string>("lensLanguage") ?? "") !== code) await cfg.update("lensLanguage", code || undefined, vscode.ConfigurationTarget.Global);
+    await settings.refresh();
+  }
+
   await rewatch();
   watchBuild(ctx);
+  // Changed in a terminal (git config) since the last start: show that in the setting.
+  void readLang().then(async (now) => {
+    const cfg = vscode.workspace.getConfiguration("patchlens");
+    if ((cfg.get<string>("lensLanguage") ?? "") !== now) await cfg.update("lensLanguage", now || undefined, vscode.ConfigurationTarget.Global);
+  });
   // First run with no .analysis anywhere: ask once where new lenses go.
   if (!(await analysisRoots()).length && !(await readPlace()) && !ctx.globalState.get<boolean>("placeAsked")) {
     void choosePlace(false).then((picked) => { if (picked) void ctx.globalState.update("placeAsked", true); });
