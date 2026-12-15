@@ -33,6 +33,8 @@ the identifiers may not.
   replace it with a paraphrase.
 - CONTEXT.md, commit notes (`lens/commits/`, `precommit.yaml`) and the PR text
   stay English: they travel to other people. The lens is a working view.
+- Where `lang` comes from: `patchlens init --lang <code>`, else `git config
+  patchlens.lang` (`--global` for every repository), else none (English).
 
 ## Group (a dropdown)
 

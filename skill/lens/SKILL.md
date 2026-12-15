@@ -73,7 +73,9 @@ Not for a one-file fix or a question answered in a sentence.
 
 1. **Where.** `patchlens where <TASK-ID> [slug]` prints the folder (an existing
    `<TASK-ID>-*` folder wins; a new one is printed with `  (new)` after it).
-   New: `patchlens init <TASK-ID> <slug> --title "…" --agent "<you>"`. Task id:
+   New: `patchlens init <TASK-ID> <slug> --title "…" --agent "<you>"` (it
+   writes `lang:` from `git config patchlens.lang`; `--lang <code>` when the
+   user asks for another language). Task id:
    the Jira key from the conversation; `<repo>-PR-<N>` for work on someone
    else's pull request; otherwise ask — there is no lens without a task id.
    Every command looks in the nearest `.analysis` up from the cwd; `--root
@@ -176,8 +178,10 @@ HTML templates, Markdown sections: `references/symbols.md`. A full real lens:
   title that is a code name), the code in `change.old` / `change.new`, and
   every technical term inside prose stay English. The explanatory prose —
   `extract`, group titles and summaries, tile captions, `change.why` — is in
-  the lens's `lang` (default English): set `lang: <code>` when the user's own
-  instructions ask for their language, and keep it when you continue a lens.
+  the lens's `lang` (default English). `init` fills it from `git config
+  patchlens.lang`; the user's own instructions or words may ask for another —
+  then set `lang: <code>`. Keep it when you continue a lens; when the user asks to
+  switch, change `lang` and rewrite the prose, not the identifiers.
   Name a term, never translate it: "тут fan-out по `supplier_key`", not
   "тут розгалуження по ключу постачальника". CONTEXT.md and commit notes stay English either way.
 

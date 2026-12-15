@@ -22,6 +22,27 @@ itself.
   › line_price`), and the caption. A proposed change has a dashed border and a
   **PROPOSED** label.
 
+## The lens in your language
+
+The agent writes the lens's explanations — the extract, group titles and
+summaries, captions, the reasons for proposed changes — in English unless you
+ask otherwise. To read them in your language:
+
+```bash
+git config --global patchlens.lang uk     # every new lens, in every repository
+git config patchlens.lang de              # only in this repository
+```
+
+or tell your agent ("write my lenses in Ukrainian") in its instructions. A
+lens already written changes when its `lang:` line does and the agent rewrites
+the prose; ask it to.
+
+What stays English whatever you choose: file paths, symbol and model names,
+the code, and technical terms inside the sentences — *fan-out*,
+*incremental*, *share layer*. That is on purpose: you should recognise the word
+when a colleague says it. Commit notes, the PR text and CONTEXT.md stay
+English too — other people read them.
+
 ## A tile
 
 | Button | What it does |

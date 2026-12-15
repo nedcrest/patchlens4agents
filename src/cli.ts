@@ -2,7 +2,7 @@
 //
 //   patchlens check [lens]                 schema, every symbol, every link
 //   patchlens where <TASK-ID> [slug]       where this task's lens lives
-//   patchlens init  <TASK-ID> <slug> [--title …] [--agent …]
+//   patchlens init  <TASK-ID> <slug> [--title …] [--agent …] [--lang …]
 //
 // The point of `check` is that an agent can verify its own lens without a
 // human or a VS Code window: which lines each tile resolves to, by which
@@ -43,7 +43,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
                                            (default: lens/ in the current folder)
   patchlens where <TASK-ID> [slug]         print the task's lens folder (existing, or where a new one goes)
   patchlens init  <TASK-ID> <slug>         create <.analysis>/<TASK-ID>-<slug>/lens/analysis.yaml
-        [--title "…"] [--agent "…"]
+        [--title "…"] [--agent "…"]       [--lang uk]: the language of the lens's prose
+                                           (default: git config patchlens.lang, else English)
 
   patchlens precommit                      write lens/precommit.yaml from what is staged (per symbol); you write
                                            the whys before committing; note-commit carries them into the note
@@ -790,7 +791,7 @@ async function where(args: Args): Promise<number> {
 
 async function init(args: Args): Promise<number> {
   const [, task, slug] = args._;
-  if (!task || !slug) { console.error("usage: patchlens init <TASK-ID> <slug> [--title …] [--agent …]"); return 2; }
+  if (!task || !slug) { console.error("usage: patchlens init <TASK-ID> <slug> [--title …] [--agent …] [--lang …]"); return 2; }
   let root = analysisRoot(args);
   if (!root) {
     // None yet: make it where he chose (patchlens place), never somewhere else.
@@ -806,6 +807,9 @@ async function init(args: Args): Promise<number> {
   const schemaPath = path.resolve(__dirname, "..", "schema", "lens.schema.json");
   const title = typeof args.title === "string" ? args.title : slug.replace(/-/g, " ");
   const agent = typeof args.agent === "string" ? args.agent : "";
+  // The prose language: asked for, else the user's standing choice in git config.
+  const lang = (typeof args.lang === "string" ? args.lang
+    : (await promisify(execFile)("git", ["config", "--get", "patchlens.lang"]).catch(() => undefined))?.stdout ?? "").trim();
   // .analysis above the repositories (his layout, or `place beside`): the base
   // is not a repository, so without repos: no approval could ever pass. The
   // repository we stand in is the first one.
@@ -816,12 +820,12 @@ async function init(args: Args): Promise<number> {
     const real = async (p: string) => fs.realpath(p).catch(() => path.resolve(p));
     if (top && path.dirname(await real(top)) === await real(base)) repos.push(path.basename(top));
   }
-  await fs.writeFile(file, skeleton(task, title, agent, schemaPath, repos), "utf8");
+  await fs.writeFile(file, skeleton(task, title, agent, schemaPath, repos, lang), "utf8");
   console.log(file);
   return 0;
 }
 
-function skeleton(task: string, title: string, agent: string, schemaPath: string, repos: string[] = []): string {
+function skeleton(task: string, title: string, agent: string, schemaPath: string, repos: string[] = [], lang = ""): string {
   const today = new Date().toISOString().slice(0, 10);
   return `# yaml-language-server: $schema=${schemaPath}
 # A lens: the map of the code this task touches. Grow it during discovery —
@@ -831,7 +835,7 @@ version: 1
 task: ${task}
 title: ${JSON.stringify(title)}
 created: ${today}
-${agent ? `agent: ${JSON.stringify(agent)}\n` : ""}${repos.length ? `repos: [${repos.join(", ")}]   # the task's repositories under this folder; add more as the task grows\n` : ""}extract: |
+${agent ? `agent: ${JSON.stringify(agent)}\n` : ""}${lang ? `lang: ${JSON.stringify(lang)}   # the prose; identifiers, code and terms stay English\n` : ""}${repos.length ? `repos: [${repos.join(", ")}]   # the task's repositories under this folder; add more as the task grows\n` : ""}extract: |
   **The task:** …
   **What was found:** …
   **The plan:** …

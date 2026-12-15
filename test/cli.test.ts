@@ -67,6 +67,9 @@ test("where and init: a new task folder, then the existing one", () => {
   assert.equal(run("where", "SHOP-9", "--root", root).stdout.trim(), path.join(root, "SHOP-9-demo/lens"));
   assert.equal(run("check", path.join(root, "SHOP-9-demo")).status, 0);
   assert.equal(run("init", "SHOP-9", "demo", "--root", root).status, 1);   // never overwrites
+  assert.equal(run("init", "SHOP-10", "uk", "--root", root, "--lang", "uk").status, 0);
+  assert.match(readFileSync(path.join(root, "SHOP-10-uk/lens/analysis.yaml"), "utf8"), /^lang: "uk"/m);
+  assert.equal(run("check", path.join(root, "SHOP-10-uk")).status, 0);
 });
 
 test("paths outside the base are refused; a symlinked .analysis keeps its logical base", () => {

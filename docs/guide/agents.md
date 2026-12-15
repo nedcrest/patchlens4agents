@@ -34,6 +34,15 @@ do (paths shortened here; `check` prints them in full):
 A lens with dbt models also gets the lineage graph printed, column by column,
 and a warning when a model name exists twice in the workspace.
 
+### The language of the lens
+
+A lens may carry `lang: <code>` (`uk`, `de`…). `init` writes it from
+`--lang`, else from `git config patchlens.lang`. The skill tells the agent to
+write the explanatory prose in that language and keep identifiers, code and
+technical terms in English — and never to translate a term. The tab marks the
+page with that language. Details: [The lens in your language](analysis.md#the-lens-in-your-language)
+and `skill/lens/references/format.md`.
+
 ## Every commit, push and pull request
 
 The loop the skill makes an agent follow:
@@ -71,7 +80,7 @@ reasons. They never block anything.
 | Command | What it does |
 |---|---|
 | `check [lens]` | Checks a lens and resolves every tile. |
-| `where <TASK-ID> [slug]` / `init <TASK-ID> <slug>` | Finds a task's lens folder, or makes one. |
+| `where <TASK-ID> [slug]` / `init <TASK-ID> <slug> [--lang …]` | Finds a task's lens folder, or makes one (in your language, with `--lang` or `git config patchlens.lang`). |
 | `place [repo \| beside]` | Where a new `.analysis` goes when there is none ([Install](install.md#where-lenses-live)). |
 | `precommit` | Describes what is staged, per function, for the agent's reasons. |
 | `note-commit [rev]` | Writes a commit's note; the pre-commit reasons move into it. |
