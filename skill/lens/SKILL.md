@@ -204,6 +204,9 @@ you act**. Details and edge cases: `references/timeline.md`.
    calls, reads or imports another change of the same set — the tab's
    "Logical · arrows" layout draws those). A rerun keeps your whys and uses;
    one that fits no staged change lands under `unmatched:` — move it or delete it.
+   Edit the file directly — that is the way. Quote a why that holds `: ` or
+   ` #`, then rerun `precommit`: it refuses a file that does not parse
+   rather than overwrite it, and the tab shows no whys until it parses.
    **Stop: he reviews and approves the commit.** Read new comments; restage
    and rerun `precommit` if you change anything — that makes his approval
    stale, on purpose.

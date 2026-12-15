@@ -33,3 +33,8 @@
   approval carries no PR text` / `there is no pr.md now` — the PR approval is
   for a text; write `pr.md` and ask again. Never commit, push or open the PR
   on any of these.
+- `precommit.yaml: not YAML …` / `… does not parse, so it was left as it is` —
+  a why you wrote breaks the YAML, most often an unquoted `: ` or ` #` inside
+  it (`why: unique (a, b): after …`). Quote it: `why: "…"`. Until it parses
+  the tab shows "Pre-commit · precommit.yaml broken" with nothing to approve,
+  and `precommit` and `note-commit` refuse to touch the file, so your whys stay.

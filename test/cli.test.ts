@@ -189,6 +189,34 @@ test("precommit: whys written before the commit move into its note", () => {
   assert.ok(!existsSync(preFile), "the pre-commit file is gone once committed");
 });
 
+test("precommit: a hand-written file that does not parse is never overwritten", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-prebad-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const lensDir = path.join(base, ".analysis/T-8-x/lens");
+  mkdirSync(lensDir, { recursive: true });
+  writeFileSync(path.join(lensDir, "analysis.yaml"), head + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n");
+  g("add", "x.py");
+  const env = { ...process.env, PWD: base };
+  const run2 = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", ".analysis/T-8-x"], { cwd: base, env, encoding: "utf8" });
+  const preFile = path.join(lensDir, "precommit.yaml");
+  // An unquoted ': ' inside a why: the YAML does not parse.
+  const bad = "commit: staged\nwhy: Pairs\nchanges:\n  - path: x.py\n    symbol: f\n    uses: [{ to: g, label: calls }]\n    why: Tests f — unique (a, b): after the fan-out\n";
+  writeFileSync(preFile, bad);
+  const pre = run2("precommit");
+  assert.equal(pre.status, 1);
+  assert.match(pre.stderr, /does not parse, so it was left as it is/);
+  assert.equal(readFileSync(preFile, "utf8"), bad);
+  assert.equal(run2("check").status, 1);                        // check names it too
+  g("commit", "-qm", "Two");
+  const note = run2("note-commit");
+  assert.equal(note.status, 1);
+  assert.equal(readFileSync(preFile, "utf8"), bad);             // note-commit does not eat it either
+});
+
 test("approved commit: the CLI judges his approval against the staged tree", async () => {
   const base = mkdtempSync(path.join(tmpdir(), "patchlens-ac-"));
   const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });

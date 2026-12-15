@@ -641,7 +641,7 @@ function stripEl(): HTMLElement {
     arrow();
     const p = st.precommit;
     const a = p.state === "approved" ? " · ✓ approved" : p.state === "stale" ? " · ↻ approve again" : " · your approval";
-    stage("◌", `Pre-commit · ${p.changes}${p.missing ? ` · ${p.missing} why missing` : ""}${a}`,
+    stage("◌", p.broken ? "Pre-commit · precommit.yaml broken" : `Pre-commit · ${p.changes}${p.missing ? ` · ${p.missing} why missing` : ""}${a}`,
       "Staged, not committed yet: the agent's whys, before the commit — the place to comment and to approve the commit", "staged",
       `s-pre${p.state === "waiting" || p.state === "stale" ? " s-pre-waiting" : ""}`);
   }
@@ -755,10 +755,15 @@ function renderCommitView(main: HTMLElement): void {
   // The commit waits for him: approve exactly what is staged.
   if (c.sha === "staged" && lens.stages.precommit) {
     const what = el("div", "approval-what");
-    what.appendChild(el("div", "label", `${lens.stages.precommit.changes} staged changes, with the whys below — any change to what is staged makes the approval stale`));
     const d = lens.stages.precommit.drift;
+    const broken = lens.stages.precommit.broken;
+    // A file that does not parse has no changes to count: "0 staged" would read as "nothing staged".
+    what.appendChild(el("div", "label", broken
+      ? "The staged changes cannot be shown until precommit.yaml parses"
+      : `${lens.stages.precommit.changes} staged changes, with the whys below — any change to what is staged makes the approval stale`));
     main.appendChild(approvalEl("commit", lens.stages.precommit, what,
-      d ? `What is staged is not what the agent described — ${d}. Ask the agent to run patchlens precommit again; then approve.` : undefined));
+      broken ? `The agent's precommit.yaml does not parse — ${broken}. Ask the agent to fix the file (patchlens check names the line); then approve.`
+      : d ? `What is staged is not what the agent described — ${d}. Ask the agent to run patchlens precommit again; then approve.` : undefined));
   }
   if (!data) { main.appendChild(el("p", "pending", "Reading the commit…")); return; }
   if (state.layout === "logic") { main.appendChild(flowEl(data.changes, false)); return; }

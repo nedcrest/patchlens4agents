@@ -49,7 +49,9 @@ export interface Stages {
   /** Staged changes with the agent's whys (precommit.yaml), when there are any. */
   /** `drift`: what is staged now differs from what the agent described in
    *  precommit.yaml — he cannot approve what he was not shown. */
-  precommit?: { changes: number; missing: number; state: ApprovalState; why: string; drift?: string };
+  /** `broken`: precommit.yaml is there but does not parse — nothing to approve
+   *  until the agent fixes it (it used to vanish from the tab instead). */
+  precommit?: { changes: number; missing: number; state: ApprovalState; why: string; drift?: string; broken?: string };
   /** `local`: no repository of the lens has a remote — nothing to push, no approval to ask. */
   push: { state: ApprovalState; why: string; target: string; commits: string[]; local?: boolean };
   /** The PR text the agent drafted (pr.md), when there is one. */

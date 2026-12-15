@@ -374,10 +374,14 @@ async function noteCommit(args: Args): Promise<number> {
   // Only into the commit just made, in the repository they were written for:
   // given an older rev, or another repository, the whys stay where they are.
   const head = (await promisify(execFile)("git", ["-C", top, "rev-parse", "HEAD"]).catch(() => ({ stdout: "" }))).stdout.trim();
-  const written = await precommitWhys(dir);
+  const read = await readPrecommit(dir);
+  if (read.broken) { console.error(brokenPrecommit(path.join(dir, "precommit.yaml"), read.broken)); return 1; }
+  const written = read.note;
   const pre = written && sha === head && (written.repo ?? "") === repoName ? written : undefined;
   if (written && !pre) console.log(yellow(`  the pre-commit whys are for the next commit in ${written.repo || "this repository"} — not carried into ${short}; precommit.yaml stays`));
-  const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : pre;
+  const existing = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")) : undefined;
+  if (existing && !existing.note) { console.error(`${file} does not parse, so it was left as it is — ${existing.problems[0]}\n  fix the YAML and rerun note-commit`); return 1; }
+  const old = existing ? existing.note : pre;
   const note = buildNote(sha, repoName, subject, await commitChanges(top, sha), old);
   // The commit's own why starts from what its author told git: the first
   // paragraph of the message (or the subject). The changes' whys stay the
@@ -400,6 +404,11 @@ async function noteCommit(args: Args): Promise<number> {
 async function checkNotes(dir: string, lens: Lens): Promise<{ problems: string[]; warnings: string[]; count: number }> {
   const problems: string[] = [], warnings: string[] = [];
   const notes = await readNotes(dir);
+  const pre = path.join(dir, "precommit.yaml");
+  if (existsSync(pre)) {
+    const r = parseNote(await fs.readFile(pre, "utf8"), { commit: STAGED });
+    problems.push(...r.problems.map((p) => `precommit.yaml: ${p}${r.note ? "" : " — the tab shows no Pre-commit and a rerun refuses to overwrite it"}`));
+  }
   for (const n of notes) {
     const name = path.basename(n.file);
     problems.push(...n.problems.map((p) => `${name}: ${p}`));
@@ -431,7 +440,9 @@ async function precommit(args: Args): Promise<number> {
     console.log("nothing staged");
     return 0;
   }
-  const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8"), { commit: STAGED }).note : undefined;
+  const read = await readPrecommit(dir);
+  if (read.broken) { console.error(brokenPrecommit(file, read.broken)); return 1; }
+  const old = read.note;
   const note = buildNote(STAGED, repoName, "(staged, not committed yet)", staged, old);
   await fs.writeFile(file, noteText(note), "utf8");
   console.log(file);
@@ -461,10 +472,21 @@ function usesReport(note: CommitNote): void {
 
 const STAGED = "staged";
 
-/** Whys written at pre-commit, by path + symbol, for note-commit to carry over. */
-async function precommitWhys(dir: string): Promise<CommitNote | undefined> {
+/**
+ * Whys written at pre-commit, by path + symbol. `broken`: the file is there
+ * but does not parse — then nothing may overwrite it: every why the agent
+ * wrote is in it (a hand-written `why: a: b` is not valid YAML).
+ */
+async function readPrecommit(dir: string): Promise<{ note?: CommitNote; broken?: string }> {
   const file = path.join(dir, "precommit.yaml");
-  return existsSync(file) ? parseNote(await fs.readFile(file, "utf8"), { commit: STAGED }).note : undefined;
+  if (!existsSync(file)) return {};
+  const r = parseNote(await fs.readFile(file, "utf8"), { commit: STAGED });
+  return r.note ? { note: r.note } : { broken: r.problems[0] ?? "unreadable" };
+}
+
+function brokenPrecommit(file: string, why: string): string {
+  return `${file} does not parse, so it was left as it is — ${why}\n` +
+    `  fix the YAML and rerun; a why with ': ' or '#' in it needs quotes: why: "…"`;
 }
 
 

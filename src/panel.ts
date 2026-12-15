@@ -244,13 +244,17 @@ export class LensPanel {
         : { ...state("push", unpushed.length > 0), target: `${target.branch} → ${target.upstream}`, commits: unpushed.map((c) => `${c.short} ${c.subject}`) },
     };
     try {
-      const pre = parseNote(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8"), { commit: "staged" }).note;
-      if (pre?.changes.length) {
+      const read = parseNote(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8"), { commit: "staged" });
+      const pre = read.note;
+      if (!pre) {
+        // Shown, not hidden: a file that does not parse is a pre-commit he cannot see yet.
+        stages.precommit = { changes: 0, missing: 0, ...state("commit", true), broken: read.problems[0] ?? "unreadable" };
+      } else if (pre.changes.length) {
         const drift = await this.drift(pre, lens);
         stages.precommit = { changes: pre.changes.length, missing: missingWhys(pre).length, ...state("commit", true), drift };
       }
     } catch { /* nothing staged for review */ }
-    this.drawn = { gen, heads, index, prText, drift: stages.precommit?.drift };
+    this.drawn = { gen, heads, index, prText, drift: stages.precommit?.broken ? `precommit.yaml does not parse` : stages.precommit?.drift };
     try {
       const pr = await fs.readFile(path.join(dir, "pr.md"), "utf8");
       const [first, ...rest] = pr.split("\n");
