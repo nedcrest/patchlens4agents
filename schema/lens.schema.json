@@ -57,7 +57,7 @@
     },
     "git": {
       "type": "array",
-      "description": "Where the task's commits start, per repository, when the branch does not say (no upstream, or work on the default branch). Commits after 'since' belong to the task.",
+      "description": "Where the task's commits start, per repository, when the branch does not say (no upstream, or work on the default branch). Commits after 'since', up to 'until' when given, belong to the task.",
       "items": {
         "type": "object",
         "required": [
@@ -72,6 +72,10 @@
           "since": {
             "type": "string",
             "description": "A commit: the task's commits are those after it."
+          },
+          "until": {
+            "type": "string",
+            "description": "A commit: the task's last one (inclusive). Set it when the task is closed and the branch goes on with other work."
           }
         }
       }

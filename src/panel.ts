@@ -207,7 +207,7 @@ export class LensPanel {
     this.notes = await readNotes(path.dirname(this.uri.fsPath));
     const out: ViewCommit[] = [];
     for (const r of await reposOf(this.base, lens.repos)) {
-      for (const c of await lensCommits(r.dir, lens.task, lens.since.get(r.name))) {
+      for (const c of await lensCommits(r.dir, lens.task, lens.since.get(r.name), lens.until.get(r.name))) {
         const n = this.noteFor(c.sha);
         out.push({ repo: r.name, sha: c.sha, short: c.short, subject: c.subject, date: c.date, time: c.time, pushed: c.pushed,
           noted: !!n, missing: n ? missingWhys(n).length : 0 });

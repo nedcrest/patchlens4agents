@@ -13,7 +13,10 @@ reason, **!** some reasons are missing, **✗** the agent wrote no note for it
 yet, **↑** it is already pushed. With more than three commits, the strip folds
 the older ones into **Commits · N** and shows the last two. The commits of the
 task are the ones on its branch since it left the main branch; **Before push**
-appears once there is one.
+appears once there is one. Work straight on the main branch has no branch to
+go by: the lens says where the task starts (`git: [{ since: <sha> }]`) and,
+once it is closed, where it ends (`until: <sha>`), so the next task's commits
+do not show up in this one.
 
 ## A commit
 

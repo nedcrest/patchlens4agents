@@ -59,11 +59,11 @@ export async function defaultBase(repo: string): Promise<string | undefined> {
 
 /**
  * The task's commits in one repository, oldest first. From `since` (exclusive)
- * when given; otherwise the commits on this branch that its upstream does not
+ * when given, to `until` (inclusive) when given, else to HEAD; otherwise the commits on this branch that its upstream does not
  * have; with no upstream, those not on the default branch. `pushed` says
  * whether the upstream already has it.
  */
-export async function taskCommits(repo: string, since?: string): Promise<CommitInfo[]> {
+export async function taskCommits(repo: string, since?: string, until?: string): Promise<CommitInfo[]> {
   const upstream = (await gitOk(repo, ["rev-parse", "--abbrev-ref", "@{u}"]))?.trim();
   let from = since;
   if (!from) {
@@ -77,7 +77,7 @@ export async function taskCommits(repo: string, since?: string): Promise<CommitI
     // `develop`-only repository listed every commit it ever had).
     if (!from) return [];
   }
-  const range = `${from}..HEAD`;
+  const range = `${from}..${until ?? "HEAD"}`;
   const out = await gitOk(repo, ["log", "--reverse", "--format=%H%x09%h%x09%cs%x09%cI%x09%s", range]);
   if (!out) return [];
   const unpushed = upstream ? new Set((await gitOk(repo, ["rev-list", `${upstream}..HEAD`]))?.split("\n").filter(Boolean)) : undefined;
@@ -95,11 +95,11 @@ export async function taskCommits(repo: string, since?: string): Promise<CommitI
  * commits belong to the task only when the lens names where they start
  * (`git: [{since}]`) or the branch is named after the task (`OMX-37-…`).
  */
-export async function lensCommits(repo: string, task: string | undefined, since: string | undefined): Promise<CommitInfo[]> {
-  if (since) return taskCommits(repo, since);
+export async function lensCommits(repo: string, task: string | undefined, since: string | undefined, until?: string): Promise<CommitInfo[]> {
+  if (since) return taskCommits(repo, since, until);
   const branch = await currentBranch(repo);
   if (!task || !branch || taskOfBranch(branch) !== task) return [];
-  return taskCommits(repo);
+  return taskCommits(repo, undefined, until);
 }
 
 // ─────────────────────────────── diffs ───────────────────────────────

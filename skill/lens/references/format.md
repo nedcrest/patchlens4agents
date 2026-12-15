@@ -16,7 +16,7 @@ check` validates against it. YAML and JSON are both read; write YAML.
 | `lang` | | Language of the explanatory prose: `uk`, `de`… Default English. See "Language" below. |
 | `repos` | when several | The task's repository folders under the base: `[billing, reports]`. Needed when `.analysis` sits above several repositories (the base is not one itself): without it no repository is found and no approval can pass. |
 | `extract` | | Markdown, 3–8 lines: task, finding, plan. |
-| `git` | | `[{ repo: "", since: <sha> }]` — where the task's commits start per repository, when the branch name does not say (work on a default branch). `repo` is the folder under the base; omit for the base itself. |
+| `git` | | `[{ repo: "", since: <sha>, until: <sha> }]` — where the task's commits start (exclusive) per repository, when the branch name does not say (work on a default branch), and, once the task is closed, where they end (`until`, inclusive). `repo` is the folder under the base; omit for the base itself. `check` says when either is not a commit. |
 
 ### Language
 

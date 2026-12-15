@@ -416,3 +416,20 @@ test("gate: the first commit of a fresh repository can be approved; a linked wor
   assert.equal(r.status, 1);
   assert.match(r.stdout, /which this lens does not judge/);          // G1: the worktree is not the judged checkout
 });
+
+test("check: a git since/until that is not a commit is a problem", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-until-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "x = 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const sha = g("rev-parse", "HEAD").stdout.trim();
+  mkdirSync(path.join(base, ".analysis/SHOP-6-t/lens"), { recursive: true });
+  const lens = path.join(base, ".analysis/SHOP-6-t/lens/analysis.yaml");
+  writeFileSync(lens, head.replace("title: t", `title: t\ngit: [{ since: ${sha}, until: ${sha} }]`) + "      - { title: a, summary: s }\n");
+  assert.equal(run("check", lens).status, 0);
+  writeFileSync(lens, head.replace("title: t", `title: t\ngit: [{ since: ${sha}, until: deadbeef }]`) + "      - { title: a, summary: s }\n");
+  const r = run("check", lens);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /git until 'deadbeef': not a commit/);
+});

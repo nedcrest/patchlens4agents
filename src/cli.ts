@@ -215,6 +215,16 @@ async function checkOne(file: string): Promise<number> {
     if (gitWork) warnings.push(noRepo);
   }
 
+  // A since/until that is not a commit silently empties the task's commits.
+  for (const r of await reposOf(base, lens.repos)) {
+    for (const [field, map] of [["since", lens.since], ["until", lens.until]] as const) {
+      const rev = map.get(r.name);
+      if (!rev) continue;
+      const ok = await promisify(execFile)("git", ["-C", r.dir, "rev-parse", "--verify", "--quiet", `${rev}^{commit}`]).then(() => true, () => false);
+      if (!ok) problems.push(`git ${field} '${rev}'${r.name ? ` in ${r.name}` : ""}: not a commit in that repository`);
+    }
+  }
+
   const notes = await checkNotes(path.dirname(file), lens);
   problems.push(...notes.problems);
   warnings.push(...notes.warnings);
@@ -322,7 +332,7 @@ async function commits(args: Args): Promise<number> {
   const bySha = (sha: string) => notes.find((n) => n.note && (sha.startsWith(n.note.commit) || n.note.commit.startsWith(sha)));
   let missing = 0;
   for (const r of await reposOf(loaded.base, loaded.lens.repos)) {
-    const list = await lensCommits(r.dir, loaded.lens.task, loaded.lens.since.get(r.name));
+    const list = await lensCommits(r.dir, loaded.lens.task, loaded.lens.since.get(r.name), loaded.lens.until.get(r.name));
     console.log(dim(`${r.name || path.basename(r.dir)} · ${list.length} commit${list.length === 1 ? "" : "s"}`));
     if (!list.length) {
       const branch = await currentBranch(r.dir);
@@ -471,7 +481,7 @@ async function prDraft(args: Args): Promise<number> {
   const byTile = new Map<string, string[]>();
   const commits: string[] = [];
   for (const r of await reposOf(base, lens.repos)) {
-    for (const c of await lensCommits(r.dir, lens.task, lens.since.get(r.name))) {
+    for (const c of await lensCommits(r.dir, lens.task, lens.since.get(r.name), lens.until.get(r.name))) {
       if (c.pushed) continue;
       const n = notes.find((x) => c.sha.startsWith(x.commit) || x.commit.startsWith(c.sha));
       commits.push(`- \`${c.short}\` ${c.subject}${n?.why ? ` — ${n.why}` : ""}`);
@@ -717,7 +727,7 @@ async function hook(args: Args): Promise<number> {
       const notes = await readNotes(dir);
       const owed: string[] = [];
       for (const r of await reposOf(loaded.base, loaded.lens.repos)) {
-        for (const c of await lensCommits(r.dir, loaded.lens.task, loaded.lens.since.get(r.name))) {
+        for (const c of await lensCommits(r.dir, loaded.lens.task, loaded.lens.since.get(r.name), loaded.lens.until.get(r.name))) {
           if (c.pushed) continue;
           const n = notes.find((x) => x.note && (c.sha.startsWith(x.note.commit) || x.note.commit.startsWith(c.sha)))?.note;
           if (!n) owed.push(`${c.short} (no note)`);

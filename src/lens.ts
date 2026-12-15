@@ -46,7 +46,7 @@ export interface RawLens {
   repos?: string[];
   extract?: string;
   groups: RawGroup[];
-  git?: { repo?: string; since: string }[];
+  git?: { repo?: string; since: string; until?: string }[];
 }
 
 /** Lines, 1-based inclusive — the way people and agents count them. */
@@ -89,6 +89,9 @@ export interface Lens {
   groups: Group[];
   /** Where the task's commits start, per repository folder ("" = the base). */
   since: Map<string, string>;
+  /** Where the task's commits end (inclusive), per repository: a closed task
+   *  on a shared branch, so the next task's commits are not claimed. */
+  until: Map<string, string>;
   /** Every tile by id, nested ones included. */
   byId: Map<string, Tile>;
   problems: string[];
@@ -242,5 +245,8 @@ export function parseLens(text: string, file = "lens.json"): Lens {
     since: new Map(list<{ repo?: string; since?: string }>(raw.git, "git", "lens")
       .filter((g) => g && typeof g.since === "string")
       .map((g) => [typeof g.repo === "string" ? g.repo : "", g.since as string])),
+    until: new Map(list<{ repo?: string; until?: string }>(raw.git, "git", "lens")
+      .filter((g) => g && typeof g.until === "string" && g.until.trim() !== "")
+      .map((g) => [typeof g.repo === "string" ? g.repo : "", (g.until as string).trim()])),
   };
 }

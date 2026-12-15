@@ -253,7 +253,9 @@ folder>`, else the branch name (`SHOP-1234-…`), else `git config patchlens.len
 <task folder>` — for work on the default branch, and for `<repo>-PR-<N>` tasks
 (a branch name gives only an upper-case key such as `SHOP-1234`). Multi-repo:
 each repository needs its own task branch (or config) and its own `hooks
-install`.
+install`. On a default branch, `git: [{ since: <sha> }]` says where the task's
+commits start; **when the task is closed and the branch goes on**, add
+`until: <its last sha>` — otherwise the lens claims the next task's commits.
 
 ## Lens and CONTEXT.md
 

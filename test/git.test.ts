@@ -72,6 +72,11 @@ test("a lens's commits: by since, or by a branch named after the task — never 
   const { lensCommits } = await import("../src/git");
   assert.deepEqual(await lensCommits(r.dir, "OMX-37", undefined), []);                 // main, no since
   assert.deepEqual((await lensCommits(r.dir, "OMX-37", base)).map((c) => c.subject), ["work on main"]);
+  const end = r.g("rev-parse", "HEAD").trim();
+  writeFileSync(path.join(r.dir, "a.py"), "x = 9\n");
+  r.commit("the next task on main");
+  assert.deepEqual((await lensCommits(r.dir, "OMX-37", base)).map((c) => c.subject), ["work on main", "the next task on main"]);
+  assert.deepEqual((await lensCommits(r.dir, "OMX-37", base, end)).map((c) => c.subject), ["work on main"]);   // until: closed
   r.g("checkout", "-qb", "OMX-37-tracking");
   writeFileSync(path.join(r.dir, "a.py"), "x = 3\n");
   r.commit("on the task branch");

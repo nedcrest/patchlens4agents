@@ -38,6 +38,9 @@ Everything here was found by running the timeline end to end in a sandbox
   branch made off another feature branch also lists that branch's commits;
   set `git: [{ since: <sha> }]` in the lens to start after them. "No default
   branch found" → the same `since`.
+- Two tasks one after the other on one branch: when the first is closed, add
+  `until: <its last sha>` to its `git:` entry (inclusive). Without it the first
+  lens lists the second task's commits too, each "no note".
 
 ## The PR text (`lens/pr.md`)
 
