@@ -204,7 +204,7 @@ test("approved commit: the CLI judges his approval against the staged tree", asy
   g("add", "x.py");
   const after = run3("approved", "commit");
   assert.equal(after.status, 1);                                            // staged something else
-  assert.match(after.stdout, /staged .* changed after he approved/);
+  assert.match(after.stdout, /staged .* changed after the approval/);
 });
 
 test("wait: wakes on his approval, on a new comment, and gives up at the timeout", async () => {
@@ -274,7 +274,7 @@ test("approvals bind real repositories: a symlinked base and .analysis in a subf
   g("commit", "-qam", "later");
   const r = ask();
   assert.equal(r.status, 1, r.stdout);                             // stale — not "nothing to compare"
-  assert.match(r.stdout, /moved on after he approved/);
+  assert.match(r.stdout, /moved on after the approval/);
 });
 
 test("the branch name wins over git config patchlens.lens", () => {

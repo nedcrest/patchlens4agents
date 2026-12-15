@@ -10,7 +10,7 @@ test("an approval holds for the HEADs he saw, and goes stale when one moves", as
   assert.match(judge(await readApprovals(dir), "push", { "": "aaa111" }).why, /not approved/);
   await addApproval(dir, { kind: "push", at: "2026-12-10T19:00:00Z", heads: { "": "aaa1111111" }, commits: ["aaa1111"] });
   assert.equal(judge(await readApprovals(dir), "push", { "": "aaa1111111" }).ok, true);
-  assert.match(judge(await readApprovals(dir), "push", { "": "bbb2222222" }).why, /moved on after he approved/);
+  assert.match(judge(await readApprovals(dir), "push", { "": "bbb2222222" }).why, /moved on after the approval/);
   assert.match(judge(await readApprovals(dir), "push", { "": "aaa1111111", other: "ccc" }).why, /other was not part/);
   assert.match(judge(await readApprovals(dir), "pr", { "": "aaa1111111" }).why, /not approved/);  // push ≠ pr
 });
@@ -54,6 +54,6 @@ test("a repository in what he approved and not found now is stale, never skipped
   await addApproval(dir, { kind: "commit", at: "t", heads: { a: "aaa", b: "bbb" }, commits: [], index: { a: "t1", b: "t2" }, indexKind: "ls-files-sha1" });
   const all = await readApprovals(dir);
   assert.equal(judge(all, "commit", { a: "aaa", b: "bbb" }, { index: { a: "t1", b: "t2" } }).ok, true);
-  assert.match(judge(all, "commit", { a: "aaa" }, { index: { a: "t1" } }).why, /b was part of what he approved and is not found now/);
+  assert.match(judge(all, "commit", { a: "aaa" }, { index: { a: "t1" } }).why, /b was part of the approval and is not found now/);
   assert.match(judge(all, "commit", { a: "aaa", b: "bbb" }, { index: { a: "t1" } }).why, /staging of b cannot be read now/);
 });
