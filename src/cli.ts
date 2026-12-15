@@ -29,7 +29,7 @@ import { judge, readApprovals, type Verdict } from "./approvals";
 import { readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { flowLayout } from "./flow";
-import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, reposOf, stagedChanges, taskOfBranch } from "./git";
+import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, localOnly, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -53,7 +53,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
                                            the changes per symbol, you write the whys; rerun keeps them
   patchlens wait --for commit|push|pr [--timeout 30m]
                                            block until he approves that stage or comments (exit 0 approved,
-                                           4 comment, 3 timed out); run it in the background — it is a wake-up,
+                                           4 comment, 3 timed out, 5 push with no remote: nothing to push);
+                                           run it in the background — it is a wake-up,
                                            not an approval: check with 'approved' after
   patchlens inputs [--all]                 his comments in the lens (open ones); read them before each step
   patchlens inputs seen|done <id> [--reply "…"]   mark one, with the answer he will read under it
@@ -570,6 +571,10 @@ async function approved(args: Args): Promise<number> {
   const dir = await lensDirFor(args);
   const loaded = dir && await loadLensIn(dir);
   if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  if (kind === "push" && await localOnly(await reposOf(loaded.base, loaded.lens.repos))) {
+    console.log(`${red("✗")} push: ${LOCAL_ONLY}`);
+    return 1;
+  }
   const v = await stageVerdict(dir, loaded.base, loaded.lens.repos, kind);
   console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);
   if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
@@ -593,7 +598,8 @@ async function newComments(dir: string, seen: Set<string>): Promise<Input[]> {
  * Already approved: returns at once. Checks once a second inside this process,
  * so an agent running it in the background spends nothing while he thinks.
  * Waking up is not an approval: the agent still runs `patchlens approved`.
- * Exit 0 approved, 4 a new comment (read it: patchlens inputs), 3 timed out.
+ * Exit 0 approved, 4 a new comment (read it: patchlens inputs), 3 timed out,
+ * 5 `--for push` where no repository has a remote (nothing to wait for).
  */
 async function waitCmd(args: Args): Promise<number> {
   const kind = args.for;
@@ -601,6 +607,11 @@ async function waitCmd(args: Args): Promise<number> {
   const dir = await lensDirFor(args);
   const loaded = dir && await loadLensIn(dir);
   if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  // Nothing to wait for: no approval of a push can come where there is no remote.
+  if (kind === "push" && await localOnly(await reposOf(loaded.base, loaded.lens.repos))) {
+    console.log(`LOCAL ONLY — ${LOCAL_ONLY}. The task's commits stay local; tell him, and do not wait for a push.`);
+    return 5;
+  }
   const deadline = Date.now() + parseDuration(typeof args.timeout === "string" ? args.timeout : "30m");
   const seen = new Set((await readInputs(dir)).map((x) => x.id));
   for (;;) {
@@ -625,6 +636,8 @@ function wokeComment(fresh: Input[]): number {
   console.log("Read and answer: patchlens inputs; then wait again.");
   return 4;
 }
+
+const LOCAL_ONLY = "nothing to push — no repository of this lens has a remote";
 
 function wokeTimeout(kind: Stage, timeout: unknown): number {
   console.log(`TIMEOUT — still no approval of "${kind}" after ${typeof timeout === "string" ? timeout : "30m"}. Tell him which stage waits, and stop.`);

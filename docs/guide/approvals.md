@@ -37,6 +37,11 @@ the push goes (`branch → origin/branch`), and **Approve push**. Changes that
 do not carry out any tile of the analysis stand under **Not linked to an
 analysis tile** — worth a second look: they were not in the plan you read.
 
+A repository with no remote has nowhere to push: the stage is called **Local
+only** instead, still lists the commits for a review together, and asks for no
+approval. The agent is told there is nothing to push and does not wait for
+one.
+
 ![Before push: "1 commit not pushed", the Push box with the branch and its upstream, the commit d47354b, and Approve push; below, its three changes under "Not linked to an analysis tile".](img/before-push.png)
 
 ## The pull request

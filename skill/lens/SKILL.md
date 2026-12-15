@@ -242,6 +242,9 @@ patchlens inputs
 
 # 2c. TIMEOUT — tell him which stage waits ("Pre-commit" / "Before push" / "PR"); stop.
 
+# 2e. LOCAL ONLY (exit 5, --for push) — no repository has a remote: nothing to
+#     push. The commits stay local; tell him, and do not wait for a push again.
+
 # 2d. Anything else (exit 2: "no lens for this…", "usage: …") — the command
 #     was wrong, not his answer: fix --lens / --root and wait again. Never act.
 ```

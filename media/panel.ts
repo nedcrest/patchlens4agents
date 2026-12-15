@@ -651,8 +651,13 @@ function stripEl(): HTMLElement {
   const pending = prepushCommits();
   if (commits.length) {
     arrow();
-    const a = approval(pending.length ? st?.push.state ?? "none" : "none");
-    stage(a.icon, `Before push · ${pending.length}${a.say ? " · " + a.say : ""}`, "Everything not pushed yet, and the push approval", "prepush", a.cls);
+    if (st?.push.local) {
+      // No remote: a push can never happen, so no stage waits for one (idea 36).
+      stage("·", `Local only · ${pending.length}`, "No remote: nothing to push. The commits not pushed, to review together", "prepush", "s-idle");
+    } else {
+      const a = approval(pending.length ? st?.push.state ?? "none" : "none");
+      stage(a.icon, `Before push · ${pending.length}${a.say ? " · " + a.say : ""}`, "Everything not pushed yet, and the push approval", "prepush", a.cls);
+    }
   }
   if (st?.pr) {
     arrow();
@@ -796,14 +801,16 @@ function renderPrepush(main: HTMLElement): void {
   const list = prepushCommits();
   const head = el("section", "extract commit-head");
   head.appendChild(layoutSwitch());
-  head.appendChild(el("div", "label", "Before push"));
+  const local = !!lens.stages.push?.local;
+  head.appendChild(el("div", "label", local ? "Local only" : "Before push"));
   head.appendChild(el("h2", "commit-subject", `${list.length} commit${list.length === 1 ? "" : "s"} not pushed`));
+  if (local) head.appendChild(el("p", undefined, "This repository has no remote, so there is nothing to push and no push to approve."));
   const owed = list.filter((c) => !c.noted || c.missing);
   if (owed.length) {
     head.appendChild(el("p", "warn", `Whys owed: ${owed.map((c) => `${c.short}${c.noted ? ` (${c.missing})` : " (no note)"}`).join(", ")}`));
   }
   main.appendChild(head);
-  if (list.length && lens.stages.push) {
+  if (list.length && lens.stages.push && !local) {
     const what = el("div", "approval-what");
     what.appendChild(el("div", "label", lens.stages.push.target));
     const ul = el("ul", "approval-commits");

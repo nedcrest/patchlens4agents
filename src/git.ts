@@ -321,6 +321,17 @@ export async function pushTarget(repo: string): Promise<{ branch: string; upstre
   return { branch, upstream: remote ? `${remote}/${branch} (new branch there)` : "no remote yet — nowhere to push" };
 }
 
+/**
+ * True when none of these repositories has a remote: a local-only project,
+ * where "Before push" could never be reached (idea 36). False for no
+ * repositories at all — that is a different problem, named elsewhere.
+ */
+export async function localOnly(repos: { dir: string }[]): Promise<boolean> {
+  if (!repos.length) return false;
+  for (const r of repos) if (((await gitOk(r.dir, ["remote"])) ?? "").trim()) return false;
+  return true;
+}
+
 /** The repositories a lens covers: the base itself, or the git folders right under it. */
 export async function reposOf(base: string, named: string[] = []): Promise<{ name: string; dir: string }[]> {
   // The base is a repository, or a folder inside one (.analysis in a

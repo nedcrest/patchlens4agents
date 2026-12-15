@@ -50,7 +50,8 @@ export interface Stages {
   /** `drift`: what is staged now differs from what the agent described in
    *  precommit.yaml — he cannot approve what he was not shown. */
   precommit?: { changes: number; missing: number; state: ApprovalState; why: string; drift?: string };
-  push: { state: ApprovalState; why: string; target: string; commits: string[] };
+  /** `local`: no repository of the lens has a remote — nothing to push, no approval to ask. */
+  push: { state: ApprovalState; why: string; target: string; commits: string[]; local?: boolean };
   /** The PR text the agent drafted (pr.md), when there is one. */
   pr?: { state: ApprovalState; why: string; title: string; html: string; base: string };
 }

@@ -265,6 +265,7 @@ test("approvals bind real repositories: a symlinked base and .analysis in a subf
   g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
   writeFileSync(path.join(real, "x.py"), "def f():\n    return 1\n");
   g("add", "-A"); g("commit", "-qm", "base");
+  g("remote", "add", "origin", "https://example.com/x.git");     // somewhere to push: else nothing is ever approved
   const old = g("rev-parse", "HEAD").stdout.trim();
   // .analysis in a subfolder of the repository, reached through a symlink.
   mkdirSync(path.join(real, "docs/.analysis/T-5-x/lens"), { recursive: true });
@@ -432,4 +433,27 @@ test("check: a git since/until that is not a commit is a problem", () => {
   const r = run("check", lens);
   assert.equal(r.status, 1);
   assert.match(r.stdout, /git until 'deadbeef': not a commit/);
+});
+
+test("a repository with no remote: nothing to push, nothing to wait for", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-local-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "x = 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const sha = g("rev-parse", "HEAD").stdout.trim();
+  writeFileSync(path.join(base, "x.py"), "x = 2\n");
+  g("add", "-A"); g("commit", "-qm", "task");
+  const dir = path.join(base, ".analysis/SHOP-7-t");
+  mkdirSync(path.join(dir, "lens"), { recursive: true });
+  writeFileSync(path.join(dir, "lens/analysis.yaml"), head.replace("title: t", `task: SHOP-7\ntitle: t\ngit: [{ since: ${sha} }]`) + "      - { title: a, summary: s }\n");
+  const inBase = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", dir], { cwd: base, encoding: "utf8" });
+  const ok = inBase("approved", "push");
+  assert.equal(ok.status, 1);
+  assert.match(ok.stdout, /nothing to push — no repository of this lens has a remote/);
+  const w = inBase("wait", "--for", "push", "--timeout", "2s");
+  assert.equal(w.status, 5);
+  assert.match(w.stdout, /^LOCAL ONLY/);
+  g("remote", "add", "origin", "https://example.com/x.git");
+  assert.equal(inBase("wait", "--for", "push", "--timeout", "1s").status, 3);   // with a remote it waits as before
 });

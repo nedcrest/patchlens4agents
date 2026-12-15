@@ -22,7 +22,7 @@ import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCom
 import { addApproval, INDEX_KIND, judge, readApprovals } from "./approvals";
 import { addInput, readInputs } from "./inputs";
 import { missingWhys, parseNote, readNotes, driftAcross, type CommitNote, type ReadNote } from "./commits";
-import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, pushTarget, reposOf, stagedChanges } from "./git";
+import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
@@ -237,8 +237,11 @@ export class LensPanel {
     const unpushed = commits.filter((c) => !c.pushed);
     const repos = await reposOf(this.base, lens.repos);
     const target = repos.length ? await pushTarget(repos[0].dir) : { branch: "", upstream: "" };
+    const local = await localOnly(repos);
     const stages: Stages = {
-      push: { ...state("push", unpushed.length > 0), target: `${target.branch} → ${target.upstream}`, commits: unpushed.map((c) => `${c.short} ${c.subject}`) },
+      push: local
+        ? { state: "none", why: "", target: "no remote — the commits stay local", commits: unpushed.map((c) => `${c.short} ${c.subject}`), local }
+        : { ...state("push", unpushed.length > 0), target: `${target.branch} → ${target.upstream}`, commits: unpushed.map((c) => `${c.short} ${c.subject}`) },
     };
     try {
       const pre = parseNote(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8")).note;

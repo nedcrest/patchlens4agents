@@ -63,6 +63,9 @@ The loop the skill makes an agent follow:
    `patchlens pr-draft` writes the PR text; the same ask–wait–check for
    `push`, then for `pr`.
 
+In a repository with no remote, `wait --for push` returns at once with
+**LOCAL ONLY** (exit 5) and `approved push` says there is nothing to push.
+
 There is no `patchlens approve`: only you approve, in the tab. Waking up is
 not an approval either — the agent always asks `patchlens approved` itself.
 
