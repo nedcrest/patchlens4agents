@@ -238,7 +238,10 @@ async function resolveTile(t: Tile, base: string): Promise<{ line?: string; prob
   const at = await tileFile(base, t);
   if ("problem" in at) return { problem: at.problem };
   let text: string;
-  try { text = await fs.readFile(at.file, "utf8"); } catch { return { problem: `${at.shown}: file not found (${at.file})` }; }
+  try { text = await fs.readFile(at.file, "utf8"); } catch {
+    const hint = t.status === "proposed" ? " — a new file? drop `path`, name it in the title, put the code in `change.new`" : "";
+    return { problem: `${at.shown}: file not found (${at.file})${hint}` };
+  }
   const r = resolveInText(text, at, t);
   if (r.problem) return { problem: r.problem, warning: r.warning };
   const where = `${at.shown}${t.symbol ? " › " + t.symbol : ""}`;

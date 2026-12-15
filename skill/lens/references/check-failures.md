@@ -5,6 +5,9 @@
 - `no parser for this file type — use range` — give `range: "12-40"`.
 - `file not found`, or `outside … — paths start at the folder holding
   .analysis` — the path is relative to the wrong folder.
+- `file not found` on a `status: proposed` tile, and the file does not exist
+  yet — it is a new file: drop `path` (the tile becomes a note), put the
+  intended path in the title and the code in `change.new` (`format.md`).
 - `link to 'x', which is not a tile` — give the target an `id`.
 - `dbt 'x': no model, seed or macro with that name` — `dbt:` takes a file
   name; a macro goes by `path:` + `symbol:` (`dbt.md`).

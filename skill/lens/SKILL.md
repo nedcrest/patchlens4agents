@@ -164,6 +164,8 @@ HTML templates, Markdown sections: `references/symbols.md`. A full real lens:
 - Links only where the flow is not obvious (calls across files, reads, feeds),
   with a label. Ids only on tiles something links to.
 - Proposed tiles: `change.why` always — the sentence a reviewer needs.
+- A proposed **new file** has no `path` (there is nothing to resolve yet):
+  the intended path goes in the title, the code in `change.new`.
 - dbt: every model of the chain gets its own tile (`dbt: <model>`), and the tab
   draws them as a lineage graph — arrows only between models on the lens, so
   a skipped middle model breaks the chain. Which models, CTEs, macros,

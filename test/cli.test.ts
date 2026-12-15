@@ -46,11 +46,13 @@ test("check: problems are named, with a suggestion, and fail the run", () => {
     "      - { title: a, summary: s, path: repo/x.py, symbol: Loader.logn }",
     "      - { title: b, summary: s, path: repo/gone.py, links: [nowhere] }",
     "      - { title: c, summary: s, colour: red }",
+    "      - { title: d, summary: s, path: repo/new.py, status: proposed, change: { why: w, new: x } }",
   ].join("\n") + "\n");
   const r = run("check", lens);
   assert.equal(r.status, 1);
   assert.match(r.stdout, /did you mean Loader\.login\?/);
-  assert.match(r.stdout, /file not found/);
+  assert.match(r.stdout, /gone\.py: file not found \([^)]*\)\n/);
+  assert.match(r.stdout, /new\.py: file not found .* a new file\? drop `path`/);
   assert.match(r.stdout, /link to 'nowhere'/);
   assert.match(r.stdout, /additional properties 'colour'/);
 });
