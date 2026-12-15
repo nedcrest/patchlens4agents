@@ -22,6 +22,31 @@ test("a rerun keeps the whys of changes still there and drops the rest", () => {
   assert.deepEqual(missingWhys(again), ["b.py"]);
 });
 
+test("a hand-written precommit.yaml keeps its whys", () => {
+  // No 'commit', a path from the lens base, and path#symbol in one field.
+  const text = [
+    "why: Bump values",
+    "changes:",
+    "  - { path: r/m.py, symbol: a, why: A now ten }",
+    "  - { path: m.py#b, why: B now twenty }",
+    "  - { path: gone.py, symbol: z, why: Was here }",
+  ].join("\n");
+  assert.equal(parseNote(text).note, undefined);
+  const old = parseNote(text, { commit: "staged" }).note;
+  const note = buildNote("staged", "r", "s", [
+    { path: "m.py", symbol: "a", kind: "changed", added: 1, removed: 1 },
+    { path: "m.py", symbol: "b", kind: "changed", added: 1, removed: 1 },
+  ], old);
+  assert.equal(note.why, "Bump values");
+  assert.deepEqual(note.changes.map((c) => c.why), ["A now ten", "B now twenty"]);
+  // What matches nothing is kept, not dropped — and survives the next rerun.
+  assert.deepEqual(note.unmatched?.map((c) => [c.path, c.symbol, c.why]), [["gone.py", "z", "Was here"]]);
+  const again = buildNote("staged", "r", "s", [], parseNote(noteText(note)).note);
+  assert.deepEqual(again.unmatched?.map((c) => c.why), ["A now ten", "B now twenty", "Was here"]);
+  assert.match(noteText(note), /'unmatched'/);
+  assert.doesNotMatch(noteText(again).split("unmatched:")[1], /kind:/);
+});
+
 test("a broken note says so instead of throwing", () => {
   assert.deepEqual(parseNote("commit: [").problems.length, 1);
   assert.match(parseNote("why: x\n").problems[0], /no 'commit'/);

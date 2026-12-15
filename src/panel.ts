@@ -244,7 +244,7 @@ export class LensPanel {
         : { ...state("push", unpushed.length > 0), target: `${target.branch} → ${target.upstream}`, commits: unpushed.map((c) => `${c.short} ${c.subject}`) },
     };
     try {
-      const pre = parseNote(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8")).note;
+      const pre = parseNote(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8"), { commit: "staged" }).note;
       if (pre?.changes.length) {
         const drift = await this.drift(pre, lens);
         stages.precommit = { changes: pre.changes.length, missing: missingWhys(pre).length, ...state("commit", true), drift };
@@ -309,7 +309,7 @@ export class LensPanel {
   /** The pre-commit view: what is staged, with the agent's whys. */
   private async sendStaged(gen: number): Promise<void> {
     let pre;
-    try { pre = parseNote(await fs.readFile(path.join(this.lensDir, "precommit.yaml"), "utf8")).note; } catch { /* none */ }
+    try { pre = parseNote(await fs.readFile(path.join(this.lensDir, "precommit.yaml"), "utf8"), { commit: "staged" }).note; } catch { /* none */ }
     const repo = pre?.repo ?? "";
     const data: CommitView = {
       sha: "staged", short: "staged", repo, subject: "Staged, not committed yet",

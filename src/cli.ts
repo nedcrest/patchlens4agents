@@ -390,6 +390,7 @@ async function noteCommit(args: Args): Promise<number> {
   console.log(file);
   const gaps = missingWhys(note);
   for (const c of note.changes) console.log(`  ${c.kind.padEnd(8)} ${c.path}${c.symbol ? " › " + c.symbol : ""}  +${c.added} -${c.removed}${c.why ? "" : dim("  ← why?")}`);
+  unmatchedReport(note);
   usesReport(note);
   if (gaps.length) console.log(yellow(`  write ${gaps.length} why${gaps.length === 1 ? "" : "s"} in the file${old ? "" : ""}; 'tile' links a change to its analysis tile`));
   return 0;
@@ -430,15 +431,21 @@ async function precommit(args: Args): Promise<number> {
     console.log("nothing staged");
     return 0;
   }
-  const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
+  const old = existsSync(file) ? parseNote(await fs.readFile(file, "utf8"), { commit: STAGED }).note : undefined;
   const note = buildNote(STAGED, repoName, "(staged, not committed yet)", staged, old);
   await fs.writeFile(file, noteText(note), "utf8");
   console.log(file);
   for (const c of note.changes) console.log(`  ${c.kind.padEnd(8)} ${c.path}${c.symbol ? " › " + c.symbol : ""}  +${c.added} -${c.removed}${c.why ? "" : dim("  ← why?")}`);
   const gaps = missingWhys(note);
   if (gaps.length) console.log(yellow(`  write ${gaps.length} why${gaps.length === 1 ? "" : "s"} — he reviews them in the Pre-commit view before you commit`));
+  unmatchedReport(note);
   usesReport(note);
   return 0;
+}
+
+/** Whys that fit no change are kept in the file, not dropped — say so loudly. */
+function unmatchedReport(note: CommitNote): void {
+  for (const c of note.unmatched ?? []) console.log(yellow(`  unmatched why (no such change, kept under 'unmatched'): ${c.path}${c.symbol ? " › " + c.symbol : ""} — ${c.why || "(tile " + c.tile + ")"}`));
 }
 
 /** The logical layout draws `uses`: say which name no change here, and
@@ -457,7 +464,7 @@ const STAGED = "staged";
 /** Whys written at pre-commit, by path + symbol, for note-commit to carry over. */
 async function precommitWhys(dir: string): Promise<CommitNote | undefined> {
   const file = path.join(dir, "precommit.yaml");
-  return existsSync(file) ? parseNote(await fs.readFile(file, "utf8")).note : undefined;
+  return existsSync(file) ? parseNote(await fs.readFile(file, "utf8"), { commit: STAGED }).note : undefined;
 }
 
 

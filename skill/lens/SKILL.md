@@ -202,7 +202,8 @@ you act**. Details and edge cases: `references/timeline.md`.
    commit's `why` and each change's (`tile: <id>` where a change carries out an
    analysis tile; `uses: [<symbol>, {to: <symbol>, label: reads}]` where it
    calls, reads or imports another change of the same set — the tab's
-   "Logical · arrows" layout draws those). A rerun keeps your whys and uses.
+   "Logical · arrows" layout draws those). A rerun keeps your whys and uses;
+   one that fits no staged change lands under `unmatched:` — move it or delete it.
    **Stop: he reviews and approves the commit.** Read new comments; restage
    and rerun `precommit` if you change anything — that makes his approval
    stale, on purpose.

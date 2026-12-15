@@ -34,29 +34,44 @@ export interface CommitNote {
   /** The commit as a whole, one or two sentences. */
   why: string;
   changes: NoteChange[];
+  /** Whys that matched no change on the last rerun — kept, never dropped,
+   *  until a change matches them again or the agent deletes them. */
+  unmatched?: NoteChange[];
 }
 
 export interface ReadNote { file: string; note?: CommitNote; problems: string[] }
 
-export function parseNote(text: string): { note?: CommitNote; problems: string[] } {
+/**
+ * `commit` is required in a commit note. precommit.yaml is always the staged
+ * set, so it passes `commit: "staged"` as the default: an agent that writes the
+ * file by hand and leaves the key out must not lose every why in it.
+ */
+export function parseNote(text: string, defaults: { commit?: string } = {}): { note?: CommitNote; problems: string[] } {
   const problems: string[] = [];
   let raw: Record<string, unknown>;
   try { raw = parseYaml(text) as Record<string, unknown>; } catch (e) { return { problems: [`not YAML: ${(e as Error).message}`] }; }
-  if (!raw || typeof raw !== "object" || typeof raw.commit !== "string") return { problems: ["no 'commit'"] };
+  if (!raw || typeof raw !== "object") return { problems: ["no 'commit'"] };
+  const commit = typeof raw.commit === "string" ? raw.commit : defaults.commit;
+  if (commit === undefined) return { problems: ["no 'commit'"] };
   const str = (v: unknown) => (typeof v === "string" ? v : "");
-  const changes: NoteChange[] = [];
-  if (raw.changes !== undefined && !Array.isArray(raw.changes)) problems.push("'changes' should be a list");
-  for (const c of Array.isArray(raw.changes) ? raw.changes : []) {
-    const o = c as Record<string, unknown>;
-    if (!o || typeof o.path !== "string") { problems.push(`a change without a path: ${JSON.stringify(c)}`); continue; }
-    const kind = o.kind === "added" || o.kind === "removed" ? o.kind : "changed";
-    changes.push({
-      path: o.path, symbol: typeof o.symbol === "string" ? o.symbol : undefined, kind,
-      added: Number(o.added) || 0, removed: Number(o.removed) || 0,
-      why: str(o.why), tile: typeof o.tile === "string" ? o.tile : undefined, uses: parseUses(o.uses),
-    });
-  }
-  return { note: { version: 1, commit: raw.commit, repo: str(raw.repo), subject: str(raw.subject), why: str(raw.why), changes }, problems };
+  const list = (key: string): NoteChange[] => {
+    const out: NoteChange[] = [];
+    if (raw[key] !== undefined && !Array.isArray(raw[key])) problems.push(`'${key}' should be a list`);
+    for (const c of Array.isArray(raw[key]) ? raw[key] as unknown[] : []) {
+      const o = c as Record<string, unknown>;
+      if (!o || typeof o.path !== "string") { problems.push(`a change without a path: ${JSON.stringify(c)}`); continue; }
+      const kind = o.kind === "added" || o.kind === "removed" ? o.kind : "changed";
+      out.push({
+        path: o.path, symbol: typeof o.symbol === "string" ? o.symbol : undefined, kind,
+        added: Number(o.added) || 0, removed: Number(o.removed) || 0,
+        why: str(o.why), tile: typeof o.tile === "string" ? o.tile : undefined, uses: parseUses(o.uses),
+      });
+    }
+    return out;
+  };
+  const changes = list("changes");
+  const unmatched = list("unmatched");
+  return { note: { version: 1, commit, repo: str(raw.repo), subject: str(raw.subject), why: str(raw.why), changes, ...(unmatched.length ? { unmatched } : {}) }, problems };
 }
 
 export async function readNotes(lensDir: string): Promise<ReadNote[]> {
@@ -71,27 +86,53 @@ export async function readNotes(lensDir: string): Promise<ReadNote[]> {
 }
 
 /**
+ * A change's identity, as a hand-written file may spell it: `path#symbol` in
+ * one field, a path from the lens base (`<repo>/…`) or with `./`.
+ */
+function changeKey(c: { path: string; symbol?: string }, repo: string): string {
+  let p = c.path.trim();
+  let sym = c.symbol?.trim();
+  const hash = p.indexOf("#");
+  if (hash >= 0 && !sym) { sym = p.slice(hash + 1); p = p.slice(0, hash); }
+  p = p.replace(/^\.\//, "");
+  if (repo && p.startsWith(repo + "/")) p = p.slice(repo.length + 1);
+  return `${p}#${sym ?? ""}`;
+}
+
+/**
  * A note for a commit, from git's changes. When a note exists, its whys and
  * tiles are kept for the changes that are still there (by path + symbol).
+ * A why that matches no change now goes to `unmatched` — never dropped.
  */
 export function buildNote(commit: string, repo: string, subject: string, changes: SymbolChange[], old?: CommitNote): CommitNote {
-  const key = (c: { path: string; symbol?: string }) => `${c.path}#${c.symbol ?? ""}`;
-  const kept = new Map((old?.changes ?? []).map((c) => [key(c), c]));
-  return {
+  const before = [...(old?.changes ?? []), ...(old?.unmatched ?? [])];
+  const kept = new Map<string, NoteChange>();
+  for (const c of before) { const k = changeKey(c, old?.repo || repo); if (!kept.get(k)?.why.trim()) kept.set(k, c); }
+  const used = new Set<string>();
+  const note: CommitNote = {
     version: 1, commit, repo, subject, why: old?.why ?? "",
-    changes: changes.map((c) => ({
-      path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed,
-      why: kept.get(key(c))?.why ?? "", tile: kept.get(key(c))?.tile, uses: kept.get(key(c))?.uses,
-    })),
+    changes: changes.map((c) => {
+      const k = changeKey(c, repo);
+      const o = kept.get(k);
+      if (o) used.add(k);
+      return { path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed, why: o?.why ?? "", tile: o?.tile, uses: o?.uses };
+    }),
   };
+  const unmatched = [...kept].filter(([k, c]) => !used.has(k) && (c.why.trim() || c.tile)).map(([, c]) => c);
+  if (unmatched.length) note.unmatched = unmatched;
+  return note;
 }
 
 export function noteText(note: CommitNote): string {
-  const clean = { ...note, changes: note.changes.map((c) => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined))) };
+  const defined = (c: NoteChange) => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined));
+  const clean = { ...note, changes: note.changes.map(defined), ...(note.unmatched?.length ? { unmatched: note.unmatched.map(({ path, symbol, why, tile, uses }) => defined({ path, symbol, why, tile, uses } as NoteChange)) } : {}) };
+  const unmatchedHelp = note.unmatched?.length ? `# 'unmatched': whys that fit no change here (by path + symbol) — move each onto
+# its change, or delete it.
+` : "";
   return `# What this commit did and why. Git filled in the changes; write 'why' for the
 # commit and for each change, 'tile' when a change carries out an analysis tile,
 # and 'uses' when it calls or reads another change here (arrows in the tab).
-${stringify(clean, { lineWidth: 0 })}`;
+${unmatchedHelp}${stringify(clean, { lineWidth: 0 })}`;
 }
 
 /** Whys still missing: the commit's own and its changes'. */

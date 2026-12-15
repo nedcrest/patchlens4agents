@@ -77,7 +77,10 @@ put the new code in `change.new` and the intended path in the title.
 
 ## Commit note — `lens/commits/<short sha>.yaml`
 
-Written by `patchlens note-commit`; you fill in the whys. A rerun keeps them.
+Written by `patchlens note-commit`; you fill in the whys. A rerun keeps them,
+matched by `path` + `symbol` (`path#symbol` and a path from the lens base work
+too). A why that fits no change any more moves to `unmatched:` with a warning —
+move it onto its change or delete it; it is never dropped.
 
 | field | filled by | what |
 |---|---|---|
