@@ -172,7 +172,14 @@ HTML templates, Markdown sections: `references/symbols.md`. A full real lens:
   sources, a model name used twice: `references/dbt.md`.
 - Paths start at the folder that holds `.analysis`: with `~/src/.analysis`,
   `billing/jobs/x.py`; with `<repo>/.analysis`, `dags/x.py`.
-- English, technical, like CONTEXT.md.
+- **Language.** Identifiers (`path`, `symbol`, `dbt`, `id`, link targets, a
+  title that is a code name), the code in `change.old` / `change.new`, and
+  every technical term inside prose stay English. The explanatory prose —
+  `extract`, group titles and summaries, tile captions, `change.why` — is in
+  the lens's `lang` (default English): set `lang: <code>` when the user's own
+  instructions ask for their language, and keep it when you continue a lens.
+  Name a term, never translate it: "тут fan-out по `supplier_key`", not
+  "тут розгалуження по ключу постачальника". CONTEXT.md and commit notes stay English either way.
 
 ## The timeline: pre-commit, commits, push, PR
 

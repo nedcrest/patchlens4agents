@@ -164,6 +164,8 @@ function render(): void {
   if (!lens) return;
   stopRedraws();
   app.textContent = "";
+  // Spelling, hyphenation and screen readers follow the lens's prose language.
+  document.documentElement.lang = lens.lang ?? "en";
 
   const head = el("header", "head");
   const line = el("div", "head-line");

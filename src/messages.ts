@@ -23,7 +23,7 @@ export interface ViewGroup { id: string; title: string; summary?: string; open: 
  *  and the index of its top-level group (the group's colour). */
 export interface Touched { id: string; file: string; symbol?: string; group: number; status: string; title: string }
 export interface ViewLens {
-  title: string; task?: string; created?: string; agent?: string; repos: string[];
+  title: string; task?: string; created?: string; agent?: string; lang?: string; repos: string[];
   extract?: string; groups: ViewGroup[]; problems: string[]; file: string; tileCount: number;
   /** Folder the tree starts at, shown as its root. */
   baseName: string;

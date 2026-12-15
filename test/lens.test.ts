@@ -87,3 +87,11 @@ test("third audit C1/C2: a YAML alias loop is refused, not a stack overflow; rep
   assert.deepEqual(lens.repos, []);
   assert.ok(lens.problems.some((p) => /repos/.test(p)), lens.problems.join("; "));
 });
+
+test("lang: the prose language is read, blank means default", () => {
+  const base = { version: 1, title: "t", groups: [{ title: "g", tiles: [{ title: "a", summary: "s" }] }] };
+  assert.equal(parseLens(JSON.stringify({ ...base, lang: " uk " })).lang, "uk");
+  assert.equal(parseLens(JSON.stringify({ ...base, lang: "" })).lang, undefined);
+  assert.equal(parseLens(JSON.stringify(base)).lang, undefined);
+  assert.deepEqual(parseLens(JSON.stringify({ ...base, lang: "uk" })).problems, []);
+});

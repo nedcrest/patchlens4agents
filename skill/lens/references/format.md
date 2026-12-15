@@ -13,9 +13,26 @@ check` validates against it. YAML and JSON are both read; write YAML.
 | `task` | | Ticket id (`SHOP-1234`) or `<repo>-PR-<N>`. |
 | `created` | | ISO date. |
 | `agent` | | Who wrote it: `"Claude Code (opus-5.5)"`. |
+| `lang` | | Language of the explanatory prose: `uk`, `de`… Default English. See "Language" below. |
 | `repos` | when several | The task's repository folders under the base: `[billing, reports]`. Needed when `.analysis` sits above several repositories (the base is not one itself): without it no repository is found and no approval can pass. |
 | `extract` | | Markdown, 3–8 lines: task, finding, plan. |
 | `git` | | `[{ repo: "", since: <sha> }]` — where the task's commits start per repository, when the branch name does not say (work on a default branch). `repo` is the folder under the base; omit for the base itself. |
+
+### Language
+
+`check` resolves identifiers only, so the prose may be in the user's language;
+the identifiers may not.
+
+- **Always English:** `path`, `symbol`, `dbt`, `range`, `id`, `links[].to`;
+  `change.old` / `change.new` (code); a title that is a code name
+  (`stg_orders`, `Loader.login`); every technical term inside prose
+  (`incremental`, share layer, fan-out, model and column names).
+- **In `lang`** (default English): `extract`, group titles and summaries, tile
+  captions, `change.why` — only the connective words around the terms.
+- The user must recognise a term when a colleague says it, so name it; never
+  replace it with a paraphrase.
+- CONTEXT.md, commit notes (`lens/commits/`, `precommit.yaml`) and the PR text
+  stay English: they travel to other people. The lens is a working view.
 
 ## Group (a dropdown)
 

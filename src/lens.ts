@@ -42,6 +42,7 @@ export interface RawLens {
   title: string;
   created?: string;
   agent?: string;
+  lang?: string;
   repos?: string[];
   extract?: string;
   groups: RawGroup[];
@@ -81,6 +82,8 @@ export interface Lens {
   title: string;
   created?: string;
   agent?: string;
+  /** Language of the prose (extract, summaries, whys); identifiers stay English. */
+  lang?: string;
   repos: string[];
   extract?: string;
   groups: Group[];
@@ -232,6 +235,7 @@ export function parseLens(text: string, file = "lens.json"): Lens {
 
   return {
     task: typeof raw.task === "string" ? raw.task : undefined, title: typeof raw.title === "string" ? raw.title : "(untitled lens)", created: raw.created, agent: raw.agent,
+    lang: typeof raw.lang === "string" && raw.lang.trim() ? raw.lang.trim() : undefined,
     // A string here crashed check (`repos: code`); only names count (third audit, C2).
     repos: list<unknown>(raw.repos, "repos", "lens").filter((r): r is string => typeof r === "string"),
     extract: raw.extract, groups, byId, problems,

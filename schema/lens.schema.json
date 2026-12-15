@@ -33,6 +33,10 @@
       "type": "string",
       "description": "Who wrote the lens, e.g. 'Claude Code (opus-5.5)'."
     },
+    "lang": {
+      "type": "string",
+      "description": "Language of the explanatory prose (extract, summaries, change.why), e.g. 'uk'. Default English. Identifiers, code and technical terms stay English."
+    },
     "repos": {
       "type": "array",
       "items": {

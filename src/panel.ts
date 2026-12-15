@@ -190,7 +190,7 @@ export class LensPanel {
       open: g.open, groups: g.groups.map(group), tiles: g.tiles.map(tile),
     });
     return {
-      title: lens.title, task: lens.task, created: lens.created, agent: lens.agent, repos: lens.repos,
+      title: lens.title, task: lens.task, created: lens.created, agent: lens.agent, lang: lens.lang, repos: lens.repos,
       extract: lens.extract ? md.render(lens.extract) : undefined,
       groups: lens.groups.map(group), problems: lens.problems,
       file: this.uri.fsPath, tileCount: lens.byId.size,
