@@ -457,3 +457,16 @@ test("a repository with no remote: nothing to push, nothing to wait for", () => 
   g("remote", "add", "origin", "https://example.com/x.git");
   assert.equal(inBase("wait", "--for", "push", "--timeout", "1s").status, 3);   // with a remote it waits as before
 });
+
+test("pr-draft: whys in another language → a reminder that the PR text is English", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-prlang-"));
+  spawnSync("git", ["-C", base, "init", "-q", "-b", "main"]);
+  for (const [t, lang] of [["SHOP-8-uk", "lang: uk\n"], ["SHOP-9-en", ""]] as const) {
+    const dir = path.join(base, ".analysis", t);
+    mkdirSync(path.join(dir, "lens"), { recursive: true });
+    writeFileSync(path.join(dir, "lens/analysis.yaml"), head.replace("title: t", `title: t\n${lang}`.trimEnd()) + "      - { title: a, summary: s }\n");
+    const r = spawnSync(process.execPath, [cli, "pr-draft", "--lens", dir], { cwd: base, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(/write this PR text in English/.test(r.stdout), lang !== "", t);
+  }
+});

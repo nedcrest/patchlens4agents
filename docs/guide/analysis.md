@@ -46,8 +46,10 @@ changes the `lang:` line and rewrites the prose.
 What stays English whatever you choose: file paths, symbol and model names,
 the code, and technical terms inside the sentences — *fan-out*,
 *incremental*, *share layer*. That is on purpose: you should recognise the word
-when a colleague says it. Commit notes, the PR text and CONTEXT.md stay
-English too — other people read them.
+when a colleague says it. The reasons in **Pre-commit** and in each commit's
+note follow your language too — they stay in `.analysis` and never go into
+git. What leaves for other people stays English: the commit message, the PR
+text (you approve it as that English text) and CONTEXT.md.
 
 ## A tile
 

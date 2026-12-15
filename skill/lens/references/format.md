@@ -28,11 +28,15 @@ the identifiers may not.
   (`stg_orders`, `Loader.login`); every technical term inside prose
   (`incremental`, share layer, fan-out, model and column names).
 - **In `lang`** (default English): `extract`, group titles and summaries, tile
-  captions, `change.why` — only the connective words around the terms.
+  captions, `change.why`, the whys of `precommit.yaml` and of commit notes
+  (`lens/commits/`) — only the connective words around the terms. They stay in
+  `.analysis`; nothing writes them into git.
 - The user must recognise a term when a colleague says it, so name it; never
   replace it with a paraphrase.
-- CONTEXT.md, commit notes (`lens/commits/`, `precommit.yaml`) and the PR text
-  stay English: they travel to other people. The lens is a working view.
+- What leaves the lens stays English: the commit message, `pr.md` and
+  CONTEXT.md — other people read them. `pr-draft` builds `pr.md` from the
+  whys, so with a `lang` the draft starts in that language: write the PR text
+  in English before asking for its approval; he approves that exact text.
 - Where `lang` comes from: `patchlens init --lang <code>`, else `git config
   patchlens.lang` (`--global` for every repository), else none (English).
 

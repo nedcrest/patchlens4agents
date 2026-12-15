@@ -177,13 +177,16 @@ HTML templates, Markdown sections: `references/symbols.md`. A full real lens:
 - **Language.** Identifiers (`path`, `symbol`, `dbt`, `id`, link targets, a
   title that is a code name), the code in `change.old` / `change.new`, and
   every technical term inside prose stay English. The explanatory prose —
-  `extract`, group titles and summaries, tile captions, `change.why` — is in
+  `extract`, group titles and summaries, tile captions, `change.why`, and the
+  whys of `precommit.yaml` and commit notes — is in
   the lens's `lang` (default English). `init` fills it from `git config
   patchlens.lang`; the user's own instructions or words may ask for another —
   then set `lang: <code>`. Keep it when you continue a lens; when the user asks to
   switch, change `lang` and rewrite the prose, not the identifiers.
   Name a term, never translate it: "тут fan-out по `supplier_key`", not
-  "тут розгалуження по ключу постачальника". CONTEXT.md and commit notes stay English either way.
+  "тут розгалуження по ключу постачальника". What leaves the lens stays
+  English either way: the commit message, `pr.md` (the PR text is written in
+  English from the whys, and approved as that English text), CONTEXT.md.
 
 ## The timeline: pre-commit, commits, push, PR
 

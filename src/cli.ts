@@ -503,6 +503,7 @@ async function prDraft(args: Args): Promise<number> {
   if (commits.length) lines.push("## Commits", "", ...commits, "");
   await fs.writeFile(file, lines.join("\n"), "utf8");
   console.log(file);
+  if (lens.lang && !/^en\b/i.test(lens.lang)) console.log(`  the whys are in '${lens.lang}': write this PR text in English before asking for its approval`);
   console.log(dim("  edit it; he approves it in the lens (PR); then: gh pr create --draft --title <first line> --body-file <the rest>"));
   return 0;
 }
