@@ -43,7 +43,7 @@ export interface Entry { name: string; dir: boolean }
 
 /** An approval's state: none asked for yet, waiting for him, given, or given for
  *  something that has since moved on (a commit after approving). */
-export type ApprovalState = "none" | "waiting" | "approved" | "stale";
+export type ApprovalState = "none" | "waiting" | "approved" | "stale" | "rejected";
 
 export interface Stages {
   /** Staged changes with the agent's whys (precommit.yaml), when there are any. */
@@ -96,6 +96,8 @@ export type ToHost =
   | { type: "commit"; repo: string; sha: string; gen: number }
   /** `gen`: the drawing he approved from — the host refuses if anything moved since. */
   | { type: "approve"; kind: "commit" | "push" | "pr"; gen: number }
+  /** His "Reject" with a reason, for the commit or the PR (IDEAS 38). */
+  | { type: "reject"; kind: "commit" | "pr"; gen: number; reason: string }
   /** `quote`: for a comment on a selection of the PR text, the words selected. */
   | { type: "comment"; phase: "plan" | "precommit" | "pr"; target: string; where: string; text: string; quote?: string }
   /** His reply in a comment's conversation, and his "Resolve" (IDEAS 38). */

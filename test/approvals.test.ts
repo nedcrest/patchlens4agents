@@ -57,3 +57,12 @@ test("a repository in what he approved and not found now is stale, never skipped
   assert.match(judge(all, "commit", { a: "aaa" }, { index: { a: "t1" } }).why, /b was part of the approval and is not found now/);
   assert.match(judge(all, "commit", { a: "aaa", b: "bbb" }, { index: { a: "t1" } }).why, /staging of b cannot be read now/);
 });
+
+test("a rejection holds until a later approval", () => {
+  const heads = { "": "aaa1111111" };
+  const ok = { kind: "push" as const, at: "t1", heads, commits: [] };
+  const no = { kind: "push" as const, at: "t2", heads, commits: [], rejected: { reason: "wrong branch" } };
+  const v = judge([ok, no], "push", heads);
+  assert.deepEqual([v.ok, v.rejected, v.why], [false, "wrong branch", "rejected: wrong branch"]);
+  assert.equal(judge([ok, no, { ...ok, at: "t3" }], "push", heads).ok, true);
+});

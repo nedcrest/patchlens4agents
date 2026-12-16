@@ -294,6 +294,19 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   const r3 = await waitFor("--timeout", "2s");
   assert.equal(r3.code, 3, r3.out);
   assert.match(r3.out, /^TIMEOUT/m);
+  // His "Reject" while waiting: exit 6, with his reason; approved says so too.
+  const w4 = waitFor("--timeout", "20s");
+  setTimeout(() => appendFileSync(path.join(lensDir, "approvals.jsonl"),
+    JSON.stringify({ kind: "commit", at: "t2", heads: { "": headSha }, commits: [], rejected: { reason: "split the tests out" } }) + "\n"), 1200);
+  const r4 = await w4;
+  assert.equal(r4.code, 6, r4.out);
+  assert.match(r4.out, /^REJECTED commit — he said no: split the tests out/m);
+  const ap = spawnSync(process.execPath, [cli, "approved", "commit", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.equal(ap.status, 1);
+  assert.match(ap.stdout, /✗ commit: rejected: split the tests out/);
+  // An old no does not wake the next wait: the agent reworked and waits for a new word.
+  const r5 = await waitFor("--timeout", "2s");
+  assert.equal(r5.code, 3, r5.out);
 });
 
 

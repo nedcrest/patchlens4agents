@@ -9,6 +9,11 @@ chat, and the note stays next to the code it is about.
 
 - On a **proposed** tile in the analysis (the dashed ones).
 - On a **staged change** in [Pre-commit](approvals.md#pre-commit).
+- On **the whole commit**: **Comment on the commit**, right under the
+  pre-commit's description — for a question about the commit as a whole.
+- On **the pull request text**: **Comment on the PR** under it, or select a
+  few words or lines of the text and select **Add comment**, which appears at
+  the end of your selection. The comment keeps the words you selected.
 
 Select **Comment**, write, and select **Send to the agent**. **Cancel** keeps
 nothing.
@@ -17,15 +22,25 @@ nothing.
 
 ## What happens to it
 
-A comment has one of three states, shown at its start:
+A comment is a conversation: your words, the agent's answers under them (↳),
+your replies (↪). Under each comment:
+
+- **Reply** — answer the agent. The comment is open again, and an agent
+  waiting for your approval wakes up to answer you.
+- **Resolve** — it is settled. Only you close a conversation; the agent can
+  say it is done, not close it.
+
+It has one of these states, shown at its start:
 
 | | State | Means |
 |---|---|---|
-| ● | **open** | The agent has not read it yet. A line under the timeline counts these: "1 comment waits for the agent to read". |
-| 👁 | **seen** | The agent has read it and is not acting on it yet; its answer says why. |
-| ✓ | **done** | The agent acted on it — perhaps in another shape than you asked; its answer says how and why. |
+| ● | **open** | The agent has not read it — or your latest reply — yet. A line under the timeline counts these: "1 comment waits for the agent to read". |
+| 👁 | **seen** | The agent has read it or answered; your turn, or its work. |
+| ☑ | **done by the agent** | The agent acted on it — perhaps in another shape than you asked; its answer says how and why. Resolve it, or reply if it is not settled. |
+| ✓ | **resolved** | You closed it. A reply opens it again. |
 
-The agent answers in the language you wrote in.
+The agent answers in the language you wrote in. Everything is kept in the
+task's lens (`lens/inputs.jsonl`), with the task, not in a terminal.
 
 ## Old comments
 

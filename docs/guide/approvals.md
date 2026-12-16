@@ -23,7 +23,10 @@ commit**.
 
 Approve when what you see is what should go in. Not happy? Leave a
 [comment](comments.md) instead: the agent answers, changes what it staged if
-needed, and asks again.
+needed, and asks again. Or say no outright: **Reject commit…**, write why,
+and **Reject with this reason**. The stage turns red (**✗ rejected**), the
+agent is woken with your reason, does not commit, reworks it and asks again.
+A rejection holds until you approve.
 
 When what is staged is not what the agent described — a file staged after it
 wrote its reasons, or a change in another repository of the task — there is no
@@ -48,7 +51,9 @@ one.
 
 The title and text the agent drafted for the pull request, as a reviewer will
 read them, and **Approve PR (draft)**. The agent opens it as a **draft** and
-never marks it ready or merges it — that stays yours.
+never marks it ready or merges it — that stays yours. Comment on the text, or
+on words you select in it ([Comment for the agent](comments.md)); **Reject
+PR…** says no with a reason, as for a commit.
 
 The text follows your repository's pull request template when it has one
 (`.github/pull_request_template.md`). Otherwise the agent uses yours — point

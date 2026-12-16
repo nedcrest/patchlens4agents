@@ -32,6 +32,10 @@ export interface Approval {
    *  write-tree) cannot be compared with today's hash — it says so instead of
    *  claiming the staging changed. */
   indexKind?: "ls-files-sha1";
+  /** He pressed "Reject" instead (IDEAS 38): the line records what he saw
+   *  and why he said no. The agent does not act; it reworks, and he approves
+   *  again — a rejection holds until a later approval. */
+  rejected?: { reason: string };
 }
 
 export const INDEX_KIND = "ls-files-sha1" as const;
@@ -57,7 +61,11 @@ export async function addApproval(lensDir: string, a: Approval): Promise<void> {
   await fs.appendFile(path.join(lensDir, FILE), JSON.stringify(a) + "\n", "utf8");
 }
 
-export interface Verdict { ok: boolean; why: string; approval?: Approval }
+export interface Verdict {
+  ok: boolean; why: string; approval?: Approval;
+  /** The latest word on this stage was "Reject": his reason. */
+  rejected?: string;
+}
 
 /**
  * Whether the latest approval of a kind still holds for these HEADs: every
@@ -71,6 +79,8 @@ export function judge(
 ): Verdict {
   const latest = approvals.filter((a) => a.kind === kind).pop();
   if (!latest) return { ok: false, why: `not approved: "Approve ${kind}" has not been pressed in the lens yet` };
+  // His last word was no: nothing he saw before it is approved, whatever moved since.
+  if (latest.rejected) return { ok: false, why: `rejected: ${latest.rejected.reason}`, approval: latest, rejected: latest.rejected.reason };
   // Nothing to compare is never "ok": with no repository found, every old
   // approval would hold forever.
   if (!Object.keys(heads).length) return { ok: false, why: "no repository found for this lens — nothing to judge the approval against", approval: latest };

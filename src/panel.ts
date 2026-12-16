@@ -231,6 +231,7 @@ export class LensPanel {
     const state = (kind: "commit" | "push" | "pr", needed: boolean): { state: ApprovalState; why: string } => {
       const v = judge(approvals, kind, heads, { index: kind === "commit" ? index : undefined, text: kind === "pr" ? prText : undefined });
       if (v.ok) return { state: "approved", why: v.why };
+      if (v.rejected !== undefined) return { state: "rejected", why: v.rejected };
       if (v.approval) return { state: "stale", why: v.why };
       return { state: needed ? "waiting" : "none", why: needed ? "the agent waits for your approval" : "" };
     };
@@ -280,6 +281,21 @@ export class LensPanel {
   private async drift(pre: CommitNote, lens: Lens): Promise<string | undefined> {
     const all = await Promise.all((await reposOf(this.base, lens.repos)).map(async (r) => ({ name: r.name, staged: await stagedChanges(r.dir) })));
     return driftAcross(all, pre) || undefined;
+  }
+
+  /** He pressed "Reject" with a reason: recorded like an approval — what he
+   *  saw, when — so the agent's wait wakes with it and nothing is acted on.
+   *  Not refused when the lens moved: a no to an older state is still a no. */
+  private async reject(kind: "commit" | "pr", _gen: number, reason: string): Promise<void> {
+    if (!this.lens || !reason.trim()) return;
+    const shown = this.drawn;
+    await addApproval(this.lensDir, {
+      kind, at: new Date().toISOString(), heads: shown?.heads ?? {}, commits: this.commitList.filter((c) => !c.pushed).map((c) => c.short),
+      text: kind === "pr" ? shown?.prText : undefined,
+      index: kind === "commit" ? shown?.index : undefined, indexKind: kind === "commit" ? INDEX_KIND : undefined,
+      build: BUILD, rejected: { reason: reason.trim() },
+    });
+    await this.load();
   }
 
   /** He pressed "Approve" on drawing `gen`: record exactly what that drawing
@@ -417,6 +433,7 @@ export class LensPanel {
       case "openAt": return this.openAt(m.path, m.line, m.end);
       case "commit": return m.sha === "staged" ? this.sendStaged(m.gen) : this.sendCommit(m.repo, m.sha, m.gen);
       case "approve": return this.approve(m.kind, m.gen);
+      case "reject": return this.reject(m.kind, m.gen, m.reason);
       case "comment": {
         if (!m.text.trim()) return;
         await addInput(this.lensDir, { phase: m.phase, target: m.target, where: m.where, text: m.text.trim(), ...(m.quote?.trim() ? { quote: m.quote.trim() } : {}) });

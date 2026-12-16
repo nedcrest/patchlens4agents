@@ -210,7 +210,8 @@ you act**. Details and edge cases: `references/timeline.md`.
    Edit the file directly — that is the way. Quote a why that holds `: ` or
    ` #`, then rerun `precommit`: it refuses a file that does not parse
    rather than overwrite it, and the tab shows no whys until it parses.
-   **Stop: he reviews and approves the commit.** Read new comments; restage
+   **Stop: he reviews and approves the commit — or rejects it, with a
+   reason.** Read new comments; restage
    and rerun `precommit` if you change anything — that makes his approval
    stale, on purpose.
 3. **`patchlens approved commit` = 0 → commit**, then `patchlens note-commit`
@@ -235,6 +236,18 @@ command; you are woken when it ends). It blocks, at no cost, until he acts.
 If you cannot run a command in the background, do not wait in the
 foreground — stop and tell him which stage waits.
 
+**What `wait` says, and what he did in the tab** — the first word of its
+output and its exit code always agree:
+
+| exit | first word | what he did in the lens | you |
+| --- | --- | --- | --- |
+| 0 | `APPROVED` | pressed Approve commit / push / PR | `patchlens approved <stage>` alone; act only on its 0 |
+| 4 | `COMMENT` | wrote a comment, or replied in one | read the thread, answer, start the same `wait` again |
+| 6 | `REJECTED` | pressed Reject, with a reason | do not act; rework, ask again, start `wait` again |
+| 3 | `TIMEOUT` | nothing yet | tell him which stage waits; stop |
+| 5 | `LOCAL ONLY` | — (no remote: no push stage) | tell him the commits stay local |
+| 2 | (usage / no lens) | — | your command was wrong: fix it, wait again |
+
 **When `wait` wakes you** — exactly this, in this order:
 
 ```bash
@@ -255,6 +268,12 @@ patchlens inputs reply <id> "…"               # or: done <id> --reply "…" wh
 patchlens wait --for commit                   # (or push / pr) — in the background again
 
 # 2c. TIMEOUT — tell him which stage waits ("Pre-commit" / "Before push" / "PR"); stop.
+
+# 2f. REJECTED (exit 6) — he said no, with a reason (printed). Do not commit or
+#     open the PR. Read the reason and his comments, rework (restage + precommit,
+#     or rewrite pr.md), tell him in one or two sentences what changed, and
+#     start the same wait again. `approved` says "rejected: …" until he
+#     approves anew — a rejection is never lifted by anything you do.
 
 # 2e. LOCAL ONLY (exit 5, --for push) — no repository has a remote: nothing to
 #     push. The commits stay local; tell him, and do not wait for a push again.

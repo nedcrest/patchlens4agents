@@ -276,6 +276,10 @@ details.group > summary .chip.link { margin-left: auto; }
 .approval.a-waiting { border-left-color: var(--vscode-button-background, #0e639c); }
 .approval.a-stale { border-left-color: hsl(40 75% 55%); }
 .approval.a-approved { border-left-color: hsl(140 50% 45%); }
+.approval.a-rejected { border-left-color: hsl(0 65% 55%); }
+.strip-btn.s-rejected { border-color: hsl(0 65% 55%); background: hsl(0 65% 40% / .25); font-weight: 600; }
+.reject { margin-top: 8px; }
+.btn.reject-on { background: hsl(0 60% 42%); border-color: hsl(0 60% 42%); }
 .approval-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 .approval-state { font-size: 1.15em; }
 .approval-what { margin: 8px 0; }

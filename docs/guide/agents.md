@@ -48,14 +48,18 @@ and `skill/lens/references/format.md`.
 The loop the skill makes an agent follow:
 
 1. **Read your comments**: `patchlens inputs`; act on them or answer
-   (`patchlens inputs done <id> --reply "…"`).
+   (`patchlens inputs reply <id> "…"`, or `done <id> --reply "…"` when
+   settled).
 2. **Stage, then describe**: `patchlens precommit` writes `precommit.yaml` with
    every staged change; the agent writes the commit's reason and each change's,
    and `uses` where one change calls another (the arrows of the logical
    layout).
 3. **Ask, and wait**: `patchlens approved commit`; if it is not approved,
    `patchlens wait --for commit` in the background — it costs nothing while
-   you think, and wakes the agent when you approve or comment.
+   you think, and wakes the agent when you approve, reject, comment or
+   reply. Its exit code says which: 0 approved, 4 a comment or a reply,
+   6 rejected (with your reason), 3 timed out. After a comment or a
+   rejection the agent answers or reworks, and waits again.
 4. **Check, then act**: woken, the agent runs `patchlens approved commit` on its
    own, and commits only if it says yes. Then `patchlens note-commit` carries
    the reasons into the commit's note.
@@ -88,10 +92,10 @@ reasons. They never block anything.
 | `precommit` | Describes what is staged, per function, for the agent's reasons. |
 | `note-commit [rev]` | Writes a commit's note; the pre-commit reasons move into it. |
 | `commits` | The task's commits, and which have their reasons. |
-| `inputs`, `inputs seen\|done <id> --reply "…"` | Your comments, and the agent's answers. |
+| `inputs`, `inputs reply <id> "…"`, `inputs seen\|done <id> --reply "…"` | Your comments as conversations, and the agent's answers. |
 | `pr-draft` | Writes the pull request's text from the lens and the notes. |
 | `approved commit\|push\|pr` | Whether you approved exactly what is there now. |
-| `wait --for commit\|push\|pr` | Sleeps until you approve or comment. |
+| `wait --for commit\|push\|pr` | Sleeps until you approve, reject, comment or reply. |
 | `hooks install\|uninstall` | The git reminders. |
 
 A task's lens is found from `--lens <task folder>`, from the branch name

@@ -640,14 +640,15 @@ function stripEl(): HTMLElement {
   if (st?.precommit) {
     arrow();
     const p = st.precommit;
-    const a = p.state === "approved" ? " · ✓ approved" : p.state === "stale" ? " · ↻ approve again" : " · your approval";
+    const a = p.state === "approved" ? " · ✓ approved" : p.state === "rejected" ? " · ✗ rejected" : p.state === "stale" ? " · ↻ approve again" : " · your approval";
     stage("◌", p.broken ? "Pre-commit · precommit.yaml broken" : `Pre-commit · ${p.changes}${p.missing ? ` · ${p.missing} why missing` : ""}${a}`,
       "Staged, not committed yet: the agent's whys, before the commit — the place to comment and to approve the commit", "staged",
-      `s-pre${p.state === "waiting" || p.state === "stale" ? " s-pre-waiting" : ""}`);
+      `s-pre${p.state === "waiting" || p.state === "stale" ? " s-pre-waiting" : p.state === "rejected" ? " s-rejected" : ""}`);
   }
   const approval = (s: string) => (s === "approved" ? { icon: "✓", cls: "s-approved", say: "approved" }
     : s === "stale" ? { icon: "↻", cls: "s-stale", say: "approval outdated" }
-    : s === "waiting" ? { icon: "⏳", cls: "s-waiting", say: "your approval" } : { icon: "·", cls: "s-idle", say: "" });
+    : s === "waiting" ? { icon: "⏳", cls: "s-waiting", say: "your approval" }
+    : s === "rejected" ? { icon: "✗", cls: "s-rejected", say: "rejected" } : { icon: "·", cls: "s-idle", say: "" });
   const pending = prepushCommits();
   if (commits.length) {
     arrow();
@@ -666,9 +667,11 @@ function stripEl(): HTMLElement {
   }
   wrap.appendChild(box);
   // "Your turn", in words (takeaway 7).
-  const waits = [st?.precommit && st.precommit.state !== "approved" ? "the commit" : "", st?.push.state === "waiting" && pending.length ? "push" : "", st?.pr?.state === "waiting" ? "the PR" : "",
+  const waits = [st?.precommit && st.precommit.state !== "approved" && st.precommit.state !== "rejected" ? "the commit" : "", st?.push.state === "waiting" && pending.length ? "push" : "", st?.pr?.state === "waiting" ? "the PR" : "",
     st?.push.state === "stale" && pending.length ? "push again (new commits since you approved)" : "", st?.pr?.state === "stale" ? "the PR again" : ""].filter(Boolean);
   if (waits.length) wrap.appendChild(el("div", "st-turn", `The agent waits for your approval: ${waits.join(", ")}`));
+  const noes = [st?.precommit?.state === "rejected" ? "the commit" : "", st?.pr?.state === "rejected" ? "the PR" : ""].filter(Boolean);
+  if (noes.length) wrap.appendChild(el("div", "st-note", `✗ You rejected ${noes.join(" and ")} — the agent reworks it and asks again`));
   const open = (lens?.inputs ?? []).filter((x) => x.status === "open").length;
   if (open) wrap.appendChild(el("div", "st-note", `💬 ${open} comment${open === 1 ? "" : "s"} wait${open === 1 ? "s" : ""} for the agent to read`));
   return wrap;
@@ -692,6 +695,7 @@ function approvalEl(kind: "commit" | "push" | "pr", st: { state: string; why: st
     waiting: "The agent waits for your approval.",
     approved: `Approved — ${st.why}. The agent may go ahead.`,
     stale: `Approval outdated — ${st.why}. Look again and approve.`,
+    rejected: `You rejected it: “${st.why}” — the agent reworks it; approve when it is right.`,
     none: "Nothing to approve yet.",
   };
   head.appendChild(el("b", undefined, { commit: "Commit", push: "Push", pr: "Pull request (draft)" }[kind]));
@@ -700,7 +704,7 @@ function approvalEl(kind: "commit" | "push" | "pr", st: { state: string; why: st
   box.appendChild(what);
   if (blocked) {
     box.appendChild(el("p", "warn", blocked));
-  } else if (st.state === "waiting" || st.state === "stale") {
+  } else if (st.state === "waiting" || st.state === "stale" || st.state === "rejected") {
     const drawnFrom = gen;     // the drawing he is looking at; the host refuses if it moved on
     const b = button({ commit: "Approve commit", push: "Approve push", pr: "Approve PR (draft)" }[kind],
       "Records your approval of exactly this; the agent acts on it", () => {
@@ -710,7 +714,42 @@ function approvalEl(kind: "commit" | "push" | "pr", st: { state: string; why: st
       }, "on approve-btn");
     box.appendChild(b);
   }
+  // "Reject", with a reason (IDEAS 38): a no the agent's wait wakes on, for
+  // the commit and the PR. Open even when approving is blocked or already
+  // done — he may say no to what he sees at any point before the agent acts.
+  if ((kind === "commit" || kind === "pr") && st.state !== "none" && st.state !== "rejected") box.appendChild(rejectEl(kind));
   return box;
+}
+
+/** Which stage's "Reject" box is open, and the reason being typed. */
+let rejecting = "";
+const reasons = new Map<string, string>();
+
+function rejectEl(kind: "commit" | "pr"): HTMLElement {
+  const wrap = el("div", "reject");
+  if (rejecting !== kind) {
+    wrap.appendChild(button(kind === "commit" ? "Reject commit…" : "Reject PR…", "Say no, with a reason: the agent does not act, reworks it and asks again",
+      () => { rejecting = kind; renderMain(); }, "quiet reject-btn"));
+    return wrap;
+  }
+  const ta = el("textarea", "c-input");
+  ta.placeholder = kind === "commit" ? "Why not this commit — the agent reads it, reworks and asks again" : "Why not this PR text — the agent reads it, rewrites and asks again";
+  ta.value = reasons.get(kind) ?? "";
+  ta.addEventListener("input", () => reasons.set(kind, ta.value));
+  ta.addEventListener("click", (e) => e.stopPropagation());
+  wrap.appendChild(ta);
+  const bar = el("div", "bar");
+  bar.appendChild(button("Reject with this reason", "Records your no; the agent's wait wakes with your reason", () => {
+    const reason = (reasons.get(kind) ?? "").trim();
+    if (!reason) { ta.focus(); return; }
+    send({ type: "reject", kind, gen, reason });
+    reasons.delete(kind);
+    rejecting = "";
+  }, "on reject-on"));
+  bar.appendChild(button("Cancel", "", () => { rejecting = ""; renderMain(); }, "quiet"));
+  wrap.appendChild(bar);
+  setTimeout(() => ta.focus(), 0);
+  return wrap;
 }
 
 function renderPr(main: HTMLElement): void {
