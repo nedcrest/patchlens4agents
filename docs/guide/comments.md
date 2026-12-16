@@ -47,10 +47,10 @@ task's lens (`lens/inputs.jsonl`), with the task, not in a terminal.
 A comment belongs to a piece of code, not to one commit, so it would come back
 every time that function changes again. PatchLens keeps it out of the way:
 
-- while the agent's answer is new (given after the task's last commit), the
-  comment stays open under the change, so you read it in the round it belongs
-  to;
-- after the next commit it folds into **✓ N earlier comments, done** — select
+- a comment you resolved stays in view until the task's next commit, so you
+  read the last answer in the round it belongs to;
+- after that commit it folds into **✓ N earlier comments, settled** — select
   it to read them again.
 
-Open and seen comments always stay in view.
+Every comment you have not resolved stays in view — open, seen, or marked
+done by the agent — until you resolve it.

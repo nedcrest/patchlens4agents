@@ -1228,6 +1228,9 @@ function changeEl(ch: ViewChange, withCommit: boolean, shared?: string): HTMLEle
 // comments there (his point, 2026-12-10). The agent reads them with
 // `patchlens inputs` and answers; the answer shows under the comment.
 
+/** When Resolve came (0.2.0): a comment done before it was settled by the agent's word alone. */
+const RESOLVE_SINCE = "2026-12-16T10:50:00.000Z";
+
 /** Text being typed, by target, so a redraw does not lose it. */
 const drafts = new Map<string, string>();
 let commenting = "";
@@ -1241,8 +1244,12 @@ function commentsEl(target: string, phase: "plan" | "precommit" | "pr", where: s
   // 2026-12-14). Open and seen ones stay; a done one stays open while the
   // agent's answer is new — done after the task's last commit, so he reads it
   // in the round it belongs to — and is history, behind a toggle, after that.
+  // Only his Resolve settles a talk (fourth audit, C2): a comment the agent
+  // marked done stays in view until he resolves it. One done before Resolve
+  // existed (PatchLens 0.1.x) counts as settled.
   const last = Math.max(0, ...(lens?.commits ?? []).map((c) => Date.parse(c.time ?? "") || 0));
-  const fresh = (x: (typeof all)[number]) => x.status !== "done" || (!!x.doneAt && Date.parse(x.doneAt) > last);
+  const settled = (x: (typeof all)[number]) => !!x.resolved || (x.status === "done" && !!x.doneAt && x.doneAt < RESOLVE_SINCE);
+  const fresh = (x: (typeof all)[number]) => !settled(x) || (!!x.doneAt && Date.parse(x.doneAt) > last);
   all.filter(fresh).forEach((x) => box.appendChild(one(x)));
   const done = all.filter((x) => !fresh(x));
   if (done.length) {
@@ -1251,7 +1258,7 @@ function commentsEl(target: string, phase: "plan" | "precommit" | "pr", where: s
     d.open = state.groups[key] ?? false;
     d.addEventListener("toggle", () => { state.groups[key] = d.open; save(); });
     d.addEventListener("click", (e) => e.stopPropagation());
-    d.appendChild(el("summary", undefined, `✓ ${done.length} earlier comment${done.length === 1 ? "" : "s"}, done`));
+    d.appendChild(el("summary", undefined, `✓ ${done.length} earlier comment${done.length === 1 ? "" : "s"}, settled`));
     done.forEach((x) => d.appendChild(one(x)));
     box.appendChild(d);
   }
