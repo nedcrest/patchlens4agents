@@ -67,3 +67,29 @@ test("driftAcross: staged in another repository of the lens is drift — he was 
     /^b has 1 staged change the pre-commit does not describe$/);
   assert.match(driftAcross([{ name: "a", staged: [] }], pre), /described but not staged: x\.py › f/);
 });
+
+test("a hand-written note loses nothing: a list why, a duplicate, a uses-only entry, one bare uses", () => {
+  const text = [
+    "commit: staged",
+    "changes:",
+    "  - path: m.py",
+    "    symbol: a",
+    "    why: [Fan-out, per supplier]",
+    "  - { path: m.py, symbol: a, why: A second word on a }",
+    "  - { path: m.py, symbol: b, uses: m.py#a }",
+    "  - { path: gone.py, symbol: z, uses: [m.py#a] }",
+  ].join("\n");
+  const old = parseNote(text).note!;
+  const note = buildNote("staged", "", "s", [
+    { path: "m.py", symbol: "a", kind: "changed", added: 1, removed: 1 },
+    { path: "m.py", symbol: "b", kind: "changed", added: 1, removed: 1 },
+  ], old);
+  assert.equal(note.changes[0].why, "Fan-out per supplier");
+  assert.deepEqual(note.changes[1].uses, [{ to: "m.py#a" }]);
+  assert.deepEqual(note.unmatched?.map((c) => [c.path, c.why, c.uses?.length ?? 0]).sort(), [["gone.py", "", 1], ["m.py", "A second word on a", 0]]);
+});
+
+test("a note that parses with problems names them — changes as a mapping, file for path", () => {
+  assert.match(parseNote("commit: staged\nchanges:\n  a.sql: { why: x }\n").problems[0], /should be a list/);
+  assert.match(parseNote("commit: staged\nchanges:\n  - { file: a.sql, why: x }\n").problems[0], /without a path/);
+});

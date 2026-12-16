@@ -7,7 +7,9 @@ const n = (id: string, path: string, symbol?: string, uses?: (string | { to: str
 
 test("parseUses takes strings and {to, label}", () => {
   assert.deepEqual(parseUses(["f", { to: "a.py#g", label: "reads" }, 3, ""]), [{ to: "f" }, { to: "a.py#g", label: "reads" }]);
-  assert.equal(parseUses("f"), undefined);
+  assert.deepEqual(parseUses("f"), [{ to: "f" }]);                       // one bare reference (fourth audit, D2)
+  assert.deepEqual(parseUses({ to: "g", label: "calls" }), [{ to: "g", label: "calls" }]);
+  assert.equal(parseUses(3), undefined);
 });
 
 test("resolveUse: symbol, last segment, path#symbol, file; the same commit first", () => {

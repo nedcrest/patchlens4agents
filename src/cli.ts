@@ -382,7 +382,7 @@ async function noteCommit(args: Args): Promise<number> {
   const pre = written && sha === head && (written.repo ?? "") === repoName ? written : undefined;
   if (written && !pre) console.log(yellow(`  the pre-commit whys are for the next commit in ${written.repo || "this repository"} — not carried into ${short}; precommit.yaml stays`));
   const existing = existsSync(file) ? parseNote(await fs.readFile(file, "utf8")) : undefined;
-  if (existing && !existing.note) { console.error(`${file} does not parse, so it was left as it is — ${existing.problems[0]}\n  fix the YAML and rerun note-commit`); return 1; }
+  if (existing && (!existing.note || existing.problems.length)) { console.error(`${file} does not read cleanly, so it was left as it is — ${existing.problems.join("; ")}\n  fix it and rerun note-commit`); return 1; }
   const old = existing ? existing.note : pre;
   const note = buildNote(sha, repoName, subject, await commitChanges(top, sha), old);
   // The commit's own why starts from what its author told git: the first
@@ -483,12 +483,16 @@ async function readPrecommit(dir: string): Promise<{ note?: CommitNote; broken?:
   const file = path.join(dir, "precommit.yaml");
   if (!existsSync(file)) return {};
   const r = parseNote(await fs.readFile(file, "utf8"), { commit: STAGED });
-  return r.note ? { note: r.note } : { broken: r.problems[0] ?? "unreadable" };
+  // Any problem — `changes` as a mapping, an entry with `file:` for `path:` —
+  // means something he wrote would not be read back: refuse, as for a file
+  // that does not parse (fourth audit, D1).
+  if (!r.note || r.problems.length) return { broken: r.problems.join("; ") || "unreadable" };
+  return { note: r.note };
 }
 
 function brokenPrecommit(file: string, why: string): string {
-  return `${file} does not parse, so it was left as it is — ${why}\n` +
-    `  fix the YAML and rerun; a why with ': ' or '#' in it needs quotes: why: "…"`;
+  return `${file} does not read cleanly, so it was left as it is — ${why}\n` +
+    `  fix it and rerun: 'changes' is a list of {path, symbol, why}; a why with ': ' or '#' in it needs quotes: why: "…"`;
 }
 
 

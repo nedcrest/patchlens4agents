@@ -208,13 +208,21 @@ test("precommit: a hand-written file that does not parse is never overwritten", 
   writeFileSync(preFile, bad);
   const pre = run2("precommit");
   assert.equal(pre.status, 1);
-  assert.match(pre.stderr, /does not parse, so it was left as it is/);
+  assert.match(pre.stderr, /does not read cleanly, so it was left as it is/);
   assert.equal(readFileSync(preFile, "utf8"), bad);
   assert.equal(run2("check").status, 1);                        // check names it too
   g("commit", "-qm", "Two");
   const note = run2("note-commit");
   assert.equal(note.status, 1);
   assert.equal(readFileSync(preFile, "utf8"), bad);             // note-commit does not eat it either
+  // It parses, but would not read back whole (changes as a mapping): refused too.
+  g("reset", "-q", "--soft", "HEAD~1");
+  const mapping = "commit: staged\nwhy: Pairs\nchanges:\n  x.py: { why: Returns two }\n";
+  writeFileSync(preFile, mapping);
+  const pre2 = run2("precommit");
+  assert.equal(pre2.status, 1);
+  assert.match(pre2.stderr, /should be a list/);
+  assert.equal(readFileSync(preFile, "utf8"), mapping);
 });
 
 test("approved commit: the CLI judges his approval against the staged tree", async () => {

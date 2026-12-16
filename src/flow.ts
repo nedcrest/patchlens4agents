@@ -33,8 +33,10 @@ export interface Flow {
   unresolved: string[];
 }
 
-/** `uses: [x, {to: y, label: reads}]` from YAML, tolerant of either form. */
+/** `uses: [x, {to: y, label: reads}]` from YAML, tolerant of either form —
+ *  and of one bare reference, `uses: m.py#g` (fourth audit, D2). */
 export function parseUses(v: unknown): Use[] | undefined {
+  if (typeof v === "string" || (v && typeof v === "object" && !Array.isArray(v))) v = [v];
   if (!Array.isArray(v)) return undefined;
   const out: Use[] = [];
   for (const u of v) {

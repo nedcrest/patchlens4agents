@@ -54,6 +54,10 @@ export function parseNote(text: string, defaults: { commit?: string } = {}): { n
   const commit = typeof raw.commit === "string" ? raw.commit : defaults.commit;
   if (commit === undefined) return { problems: ["no 'commit'"] };
   const str = (v: unknown) => (typeof v === "string" ? v : "");
+  // A why written as a YAML list or block is still his words: joined, not "" (D1).
+  const words = (v: unknown): string => typeof v === "string" ? v
+    : Array.isArray(v) ? v.filter((x) => typeof x === "string" || typeof x === "number").join(" ")
+    : typeof v === "number" ? String(v) : "";
   const list = (key: string): NoteChange[] => {
     const out: NoteChange[] = [];
     if (raw[key] !== undefined && !Array.isArray(raw[key])) problems.push(`'${key}' should be a list`);
@@ -64,14 +68,14 @@ export function parseNote(text: string, defaults: { commit?: string } = {}): { n
       out.push({
         path: o.path, symbol: typeof o.symbol === "string" ? o.symbol : undefined, kind,
         added: Number(o.added) || 0, removed: Number(o.removed) || 0,
-        why: str(o.why), tile: typeof o.tile === "string" ? o.tile : undefined, uses: parseUses(o.uses),
+        why: words(o.why), tile: typeof o.tile === "string" ? o.tile : undefined, uses: parseUses(o.uses),
       });
     }
     return out;
   };
   const changes = list("changes");
   const unmatched = list("unmatched");
-  return { note: { version: 1, commit, repo: str(raw.repo), subject: str(raw.subject), why: str(raw.why), changes, ...(unmatched.length ? { unmatched } : {}) }, problems };
+  return { note: { version: 1, commit, repo: str(raw.repo), subject: str(raw.subject), why: words(raw.why), changes, ...(unmatched.length ? { unmatched } : {}) }, problems };
 }
 
 export async function readNotes(lensDir: string): Promise<ReadNote[]> {
@@ -107,7 +111,16 @@ function changeKey(c: { path: string; symbol?: string }, repo: string): string {
 export function buildNote(commit: string, repo: string, subject: string, changes: SymbolChange[], old?: CommitNote): CommitNote {
   const before = [...(old?.changes ?? []), ...(old?.unmatched ?? [])];
   const kept = new Map<string, NoteChange>();
-  for (const c of before) { const k = changeKey(c, old?.repo || repo); if (!kept.get(k)?.why.trim()) kept.set(k, c); }
+  // A second entry for the same change (path + symbol) is not dropped: the
+  // first with a why is used, the others wait under `unmatched` (D1).
+  const spare: NoteChange[] = [];
+  const said = (c: NoteChange) => !!(c.why.trim() || c.tile || c.uses?.length);
+  for (const c of before) {
+    const k = changeKey(c, old?.repo || repo);
+    const had = kept.get(k);
+    if (!had || (!had.why.trim() && c.why.trim())) { if (had && said(had)) spare.push(had); kept.set(k, c); }
+    else if (said(c)) spare.push(c);
+  }
   const used = new Set<string>();
   const note: CommitNote = {
     version: 1, commit, repo, subject, why: old?.why ?? "",
@@ -118,7 +131,7 @@ export function buildNote(commit: string, repo: string, subject: string, changes
       return { path: c.path, symbol: c.symbol, kind: c.kind, added: c.added, removed: c.removed, why: o?.why ?? "", tile: o?.tile, uses: o?.uses };
     }),
   };
-  const unmatched = [...kept].filter(([k, c]) => !used.has(k) && (c.why.trim() || c.tile)).map(([, c]) => c);
+  const unmatched = [...[...kept].filter(([k, c]) => !used.has(k) && said(c)).map(([, c]) => c), ...spare];
   if (unmatched.length) note.unmatched = unmatched;
   return note;
 }
