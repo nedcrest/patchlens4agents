@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.2.0 — 2026-12-16
+
+Talk to the agent in the lens, say no with a reason, and an agent CLI that
+says what to do next.
+
+### Conversations and Reject
+- A comment is a conversation: the agent answers under it, you **Reply** until
+  it is settled, then **Resolve** — only your Resolve closes it. A reply wakes
+  an agent waiting for your approval.
+- Comment on the **whole commit**, right under the pre-commit's description.
+- Comment on the **PR text**, or select a few words in it and press **Add
+  comment** at the end of the selection; the comment keeps the quote.
+- **Reject commit…** / **Reject PR…** with a reason: the agent is woken, does
+  not act, reworks and asks again; your no holds until you approve.
+- An **open pull request** is a state of its own: a teal card, PR #N · open
+  (draft, merged, closed), with its link — no longer "approval outdated".
+
+### The gate
+- The reasons in `precommit.yaml` are part of what you approve: changed after
+  your approval, it is stale.
+- After a commit, the next pre-commit simply waits — your approval went into
+  that commit, nothing is "outdated".
+- A hand-written `precommit.yaml` that does not read back whole is never
+  overwritten; the tab shows the pre-commit as broken instead of hiding it.
+- **Open in editor** on a change card goes to the symbol as the file is now.
+
+### For agents
+- `patchlens status [--json]`: where the task stands and the one command to
+  run next.
+- `patchlens why <path#symbol> "…"`, `why --commit "…"`, `uses <a> <b>`: write
+  the pre-commit through the CLI, always valid YAML.
+- One table of exit codes for `wait` and `approved`: 0 approved, 1 not yet,
+  4 comment, 5 no remote, 6 rejected, 7 stale. `wait` names the next command;
+  `--json` on `approved`, `wait`, `inputs`.
+- `patchlens pr-opened <url>` records the PR the agent opened; `gh` is asked
+  too when installed.
+- `npm run install-local` builds and installs the CLI and the extension as
+  one build.
+
+
 ## 0.1.0 — 2026-12-14
 
 The first release: everything PatchLens does today.

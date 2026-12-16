@@ -27,13 +27,15 @@ installed, `mdbook serve docs/guide` shows it as a book.)
 2. **PatchLens draws it**: groups in the order the agent would explain them, the
    code behind a toggle, a project tree with everything the task touches
    marked, a dbt lineage graph when the task is about dbt models.
-3. **You comment**, on a proposed change or on a staged one; the agent reads
-   your comments before its next step and answers under them.
+3. **You talk to the agent in the lens**: comment on a proposed change, a
+   staged one, the whole commit, or words you select in the PR text. The agent
+   answers under your comment; you reply until it is settled, then press
+   **Resolve**. The whole conversation stays with the task.
 4. **Before every commit, push and pull request the agent stops**, and the tab
    shows what it is about to do, each change with the reason for it. You press
-   **Approve**; only then does `patchlens approved` let the agent go on. An
-   approval holds for exactly what you saw: stage one more line, and it is
-   stale.
+   **Approve** — or **Reject** with a reason, and the agent reworks it. Only
+   your approval lets `patchlens approved` say yes. It holds for exactly what
+   you saw: stage one more line, or rewrite one reason, and it is stale.
 
 PatchLens is a viewer, not a code scanner: it shows what the agent found and
 never searches or indexes your code itself.
@@ -49,8 +51,10 @@ your colleagues' code.
 
 - **The VS Code extension** (`src/`, `media/`): the lens tab, the side panel, the
   approvals.
-- **The `patchlens` CLI** (`src/cli.ts`): what an agent runs — `init`, `check`,
-  `precommit`, `note-commit`, `wait`, `approved`, `pr-draft` and more.
+- **The `patchlens` CLI** (`src/cli.ts`): what an agent runs — `status` (where
+  the task stands, and the next command), `init`, `check`, `precommit`, `why`,
+  `note-commit`, `wait`, `approved`, `pr-draft` and more; `--json` where an
+  agent reads the answer.
 - **The agent skill** (`skill/lens/`): the instructions an agent (Claude Code,
   or any agent that reads a skill file) follows to write a lens and to stop at
   every approval.

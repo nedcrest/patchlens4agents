@@ -47,25 +47,47 @@ and `skill/lens/references/format.md`.
 
 The loop the skill makes an agent follow:
 
+0. **Where does the task stand?** `patchlens status` answers in one call: the
+   pre-commit, every approval, the comments waiting for an answer, the notes,
+   the PR — and the one command to run next. It only reads.
 1. **Read your comments**: `patchlens inputs`; act on them or answer
    (`patchlens inputs reply <id> "…"`, or `done <id> --reply "…"` when
    settled).
 2. **Stage, then describe**: `patchlens precommit` writes `precommit.yaml` with
-   every staged change; the agent writes the commit's reason and each change's,
-   and `uses` where one change calls another (the arrows of the logical
-   layout).
+   every staged change; the agent writes the commit's reason and each change's
+   with `patchlens why <path#symbol> "…"` (and `why --commit "…"`), and
+   `patchlens uses <a> <b>` where one change calls another — the arrows of the
+   logical layout. Through the CLI the file is always valid; a hand-edited one
+   that does not read back whole is refused, never overwritten.
 3. **Ask, and wait**: `patchlens approved commit`; if it is not approved,
    `patchlens wait --for commit` in the background — it costs nothing while
    you think, and wakes the agent when you approve, reject, comment or
-   reply. Its exit code says which: 0 approved, 4 a comment or a reply,
-   6 rejected (with your reason), 3 timed out. After a comment or a
-   rejection the agent answers or reworks, and waits again.
+   reply. Its exit code says which, and its last line, `next: …`, is the
+   exact command to run. After a comment or a rejection the agent answers or
+   reworks, and waits again.
 4. **Check, then act**: woken, the agent runs `patchlens approved commit` on its
    own, and commits only if it says yes. Then `patchlens note-commit` carries
    the reasons into the commit's note.
 5. **Before pushing**: `patchlens commits` (every commit has its note),
    `patchlens pr-draft` writes the PR text; the same ask–wait–check for
-   `push`, then for `pr`.
+   `push`, then for `pr`. Once the agent opens the PR it runs `patchlens
+   pr-opened <url>`, and the PR card turns teal.
+
+`wait` and `approved` share one table of exit codes:
+
+| Code | Means |
+|---|---|
+| 0 | approved — exactly what is there now |
+| 1 | not approved yet |
+| 4 | a comment or a reply from you (`wait`) |
+| 6 | you rejected it; your reason is printed |
+| 7 | stale: something changed after your approval |
+| 3 | `wait` timed out |
+| 5 | no remote: nothing to push |
+| 2 | the command itself was wrong |
+
+`status`, `approved`, `wait` and `inputs` take `--json` for the same answer as
+data.
 
 In a repository with no remote, `wait --for push` returns at once with
 **LOCAL ONLY** (exit 5) and `approved push` says there is nothing to push.

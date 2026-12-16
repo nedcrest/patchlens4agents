@@ -19,7 +19,7 @@ What the agent has staged, not committed yet: each change with its reason, the
 commit's reason on top, your comments under the changes, and **Approve
 commit**.
 
-![The Pre-commit view: "Staged, not committed yet" and the commit's reason; the Commit box "The agent waits for your approval" with Approve commit; the staged changes by file, each with its reason, and under apply_discount a comment with the agent's answer.](img/precommit.png)
+![The Pre-commit view: "Staged, not committed yet" and the commit's reason; under it Comment on the commit and a conversation about the whole commit — the question, the agent's answers, two replies, Reply and Resolve; the Commit box "The agent waits for your approval" with Approve commit and Reject commit…; the staged changes by file, each with its reason.](img/precommit.png)
 
 Approve when what you see is what should go in. Not happy? Leave a
 [comment](comments.md) instead: the agent answers, changes what it staged if
@@ -55,6 +55,8 @@ never marks it ready or merges it — that stays yours. Comment on the text, or
 on words you select in it ([Comment for the agent](comments.md)); **Reject
 PR…** says no with a reason, as for a commit.
 
+![The timeline with a teal card "PR #42 · open", and the PR view saying "Open on the remote. Commits pushed to its branch go into it." with the link to the pull request.](img/pr-open.png)
+
 Once the pull request is open on the remote, its card turns teal — **PR #N ·
 open** (or draft, merged, closed) — and links to it. The approval was for
 opening it; commits pushed to its branch afterwards go into it, so they no
@@ -67,7 +69,7 @@ The text follows your repository's pull request template when it has one
 or the built-in one: the problem first, then the decisions worth a second
 look, then how it was validated.
 
-![The PR view, scrolled down: the PR text's sections What changes, Tests and For the reviewer, and under them Approve PR (draft).](img/pr.png)
+![The PR view, scrolled down: the PR text's sections Tests and For the reviewer, Approve PR (draft) and Reject PR…; under them the comments on the PR text — one on a selected phrase, quoted above it, with the agent's answer.](img/pr.png)
 
 ## When an approval stops holding
 

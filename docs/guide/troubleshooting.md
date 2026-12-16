@@ -11,8 +11,23 @@ something is staged in another repository of the task. Ask the agent to run
 `patchlens precommit` again; it describes the rest, and you look again.
 
 **The agent says the approval is "stale" or "outdated".** Something changed
-after you approved — a line staged, a commit made, the PR text edited. Open
-the stage in the timeline, look at what is there now, and approve again.
+after you approved — a line staged, a reason rewritten, the PR text edited.
+Open the stage in the timeline, look at what is there now, and approve again.
+After a commit, the next pre-commit simply waits: your last approval went into
+that commit, and nothing is outdated.
+
+**Pre-commit says "precommit.yaml broken" and there is nothing to approve.**
+The agent edited the file by hand and broke it — most often a reason with
+`: ` in it and no quotes. PatchLens never overwrites such a file, so no reason
+is lost. Ask the agent to fix it (`patchlens check` names the line) or to
+write the reasons with `patchlens why`.
+
+**You rejected a commit and the stage stays red.** That is right: your no
+holds until you approve. When the agent has reworked it, the stage asks you
+again — "reworked since you rejected it" — with Approve and Reject.
+
+**The PR card is teal.** The pull request is open on the remote. Commits
+pushed to its branch go into it; there is nothing to approve there any more.
 
 **The agent says "no git repository found" (from `check`) or "no repository
 found for this lens" (from `approved`).** The lens sits in an `.analysis`

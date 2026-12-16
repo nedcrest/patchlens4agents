@@ -15,6 +15,8 @@ chat, and the note stays next to the code it is about.
   few words or lines of the text and select **Add comment**, which appears at
   the end of your selection. The comment keeps the words you selected.
 
+![The PR text with a sentence selected and a blue Add comment button at the end of the selection.](img/pr-select.png)
+
 Select **Comment**, write, and select **Send to the agent**. **Cancel** keeps
 nothing.
 

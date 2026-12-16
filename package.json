@@ -2,7 +2,7 @@
   "name": "patchlens4agents",
   "displayName": "PatchLens for Agents",
   "description": "See what your AI coding agent (Claude Code or any skill-reading agent) read, proposes and changed, as tiles in a VS Code tab, and approve every commit, push and pull request first.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "nedcrest",
   "license": "MIT OR Apache-2.0",
   "repository": {
