@@ -297,6 +297,10 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   const r1b = await w1b;
   assert.equal(r1b.code, 4, r1b.out);
   assert.match(r1b.out, /c1 .*he replied: which caller\?/);
+  // Not answered yet: the next wait wakes at once, whatever else (fourth audit, G3).
+  const r1c = await waitFor("--timeout", "20s");
+  assert.equal(r1c.code, 4, r1c.out);
+  spawnSync(process.execPath, [cli, "inputs", "reply", "c1", "The receipt's caller.", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
 
   // His approval while waiting: exit 0.
   const w2 = waitFor("--timeout", "20s");
@@ -306,7 +310,7 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   const r2 = await w2;
   assert.equal(r2.code, 0, r2.out);
   assert.match(r2.out, /^APPROVED commit — a wake-up, not a licence/m);
-  assert.match(r2.out, /but 1 comment from him still open: read them first/);   // c1 is still open
+  assert.doesNotMatch(r2.out, /still open/);                                    // c1 answered before waiting
 
   // Something else staged: the approval is stale, so it waits — and times out.
   writeFileSync(path.join(base, "x.py"), "def f():\n    return 3\n");

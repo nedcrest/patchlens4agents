@@ -250,7 +250,7 @@ foreground — stop and tell him which stage waits.
 | --- | --- | --- | --- | --- |
 | 0 | `APPROVED` | approved exactly what is there now | pressed Approve | `approved <stage>` alone; act only on its 0 |
 | 1 | — | not approved yet (not asked, used up by a commit, reworked since his no) | nothing yet on this | ask him; wait |
-| 4 | `COMMENT` | — | wrote a comment, or replied in one | read the thread, answer, start the same `wait` again |
+| 4 | `COMMENT` | — | wrote a comment, or replied in one — or one waits for your answer since before this wait | read the thread, answer, start the same `wait` again |
 | 6 | `REJECTED` | his no stands | pressed Reject, with a reason (or it stands and nothing was reworked since) | do not act; rework, ask again, start `wait` again |
 | 7 | — | stale: something changed after his approval | approved an earlier state | ask him to look again; wait |
 | 3 | `TIMEOUT` | — | nothing yet | tell him which stage waits; stop |

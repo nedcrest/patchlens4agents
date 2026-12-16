@@ -894,6 +894,11 @@ async function waitCmd(args: Args): Promise<number> {
     if (read.broken) { console.error(brokenPrecommit(path.join(dir, "precommit.yaml"), read.broken)); return 2; }
   }
   const deadline = Date.now() + parseDuration(typeof args.timeout === "string" ? args.timeout : "30m");
+  // A comment already waiting for the agent's answer wakes at once: it was
+  // there before this wait, so "new since the wait began" would never see it
+  // (fourth audit, G3). Answer it, then wait again.
+  const owed = (await readInputs(dir)).filter((x) => x.status === "open");
+  if (owed.length) return wokeComment(owed);
   const seen = hisTurns(await readInputs(dir));
   // A no that still stands — nothing reworked since — wakes at once: he may
   // have commented and rejected in one go, and the agent woke on the comment
