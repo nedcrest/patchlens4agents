@@ -291,6 +291,9 @@ details.group > summary .chip.link { margin-left: auto; }
 .c-text { font-size: 1.15em; }
 .c-state { display: block; font-size: .8em; color: var(--muted); }
 .c-reply { margin-top: 4px; font-size: 1.1em; color: var(--muted); }
+.c-mine { margin-top: 4px; font-size: 1.1em; }
+.c-quote { margin: 2px 0 4px; padding: 2px 8px; border-left: 2px solid var(--muted); color: var(--muted); font-style: italic; white-space: pre-wrap; }
+.c-actions { margin-top: 2px; }
 .c-input { width: 100%; min-height: 4.5em; margin-top: 6px; font: inherit; font-size: 1.1em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 4px; padding: 6px; }
 .st-note { margin-top: 4px; color: var(--vscode-textLink-foreground); }
 .tree-levels { display: flex; gap: 4px; padding: 0 6px 8px; }

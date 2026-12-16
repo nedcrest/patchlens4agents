@@ -9,7 +9,7 @@
 // What is open survives reloads (the agent rewriting the file) through the
 // webview's state.
 
-import type { CodeReply, CommitView, Entry, ToHost, ToTab, Touched, ViewChange, ViewCommit, ViewGroup, ViewLens, ViewTile } from "../src/messages";
+import type { CodeReply, CommitView, Entry, Input, ToHost, ToTab, Touched, ViewChange, ViewCommit, ViewGroup, ViewLens, ViewTile } from "../src/messages";
 import type { OutlineNode } from "../src/resolve/symbols";
 import { flowLayout, type FlowEdge } from "../src/flow";
 import type { Lineage } from "../src/lineage";
@@ -1151,15 +1151,7 @@ let commenting = "";
 function commentsEl(target: string, phase: "plan" | "precommit", where: string): HTMLElement {
   const box = el("div", "comments");
   const all = (lens?.inputs ?? []).filter((i) => i.target === target);
-  const one = (x: (typeof all)[number]) => {
-    const c = el("div", `comment c-${x.status}`);
-    const words = { open: "open — the agent has not read it", seen: "the agent has read it", done: "done" }[x.status];
-    c.appendChild(el("span", "c-status", x.status === "done" ? "✓" : x.status === "seen" ? "👁" : "●"));
-    c.appendChild(el("span", "c-text", x.text));
-    c.appendChild(el("span", "c-state", words));
-    if (x.reply) c.appendChild(el("div", "c-reply", `↳ ${x.reply}`));
-    return c;
-  };
+  const one = (x: (typeof all)[number]) => threadEl(x);
   // A comment is tied to the code (a function), not to one commit: a done one
   // came back on every later change of that function (his screenshot,
   // 2026-12-14). Open and seen ones stay; a done one stays open while the
@@ -1199,6 +1191,49 @@ function commentsEl(target: string, phase: "plan" | "precommit", where: string):
     setTimeout(() => ta.focus(), 0);
   }
   return box;
+}
+
+/** A comment and its conversation (IDEAS 38): his messages and the agent's
+ *  answers in order, "Reply" while it is not settled — a reply reopens it and
+ *  wakes the agent's wait — and "Resolve" when he is satisfied. */
+function threadEl(x: Input): HTMLElement {
+  const c = el("div", `comment c-${x.status}`);
+  const thread = x.thread ?? [];
+  const lastBy = thread.length ? thread[thread.length - 1].by : "you";
+  const words = x.status === "done" ? "done"
+    : x.status === "open" ? (thread.length ? "your reply — the agent has not read it yet" : "open — the agent has not read it")
+    : lastBy === "agent" ? "the agent answered — reply if it is not settled, or resolve" : "the agent has read it";
+  c.appendChild(el("span", "c-status", x.status === "done" ? "✓" : x.status === "seen" ? "👁" : "●"));
+  if (x.quote) c.appendChild(el("blockquote", "c-quote", x.quote));
+  c.appendChild(el("span", "c-text", x.text));
+  c.appendChild(el("span", "c-state", words));
+  for (const m of thread) c.appendChild(el("div", m.by === "agent" ? "c-reply" : "c-mine", `${m.by === "agent" ? "↳" : "↪ you:"} ${m.text}`));
+  const key = `r:${x.id}`;
+  if (commenting === key) {
+    const ta = el("textarea", "c-input");
+    ta.placeholder = "Your reply — the agent reads it before its next step";
+    ta.value = drafts.get(key) ?? "";
+    ta.addEventListener("input", () => drafts.set(key, ta.value));
+    ta.addEventListener("click", (e) => e.stopPropagation());
+    c.appendChild(ta);
+    const bar = el("div", "bar");
+    bar.appendChild(button("Send reply", "Adds your reply; the comment is open again until the agent answers", () => {
+      const text = (drafts.get(key) ?? "").trim();
+      if (!text) return;
+      send({ type: "reply", id: x.id, text });
+      drafts.delete(key);
+      commenting = "";
+    }, "on"));
+    bar.appendChild(button("Cancel", "", () => { commenting = ""; renderMain(); }, "quiet"));
+    c.appendChild(bar);
+    setTimeout(() => ta.focus(), 0);
+  } else {
+    const bar = el("div", "bar c-actions");
+    bar.appendChild(button("Reply", "Answer the agent — the comment opens again", () => { commenting = key; renderMain(); }, "quiet"));
+    if (x.status !== "done") bar.appendChild(button("Resolve", "Settled: nothing more for the agent here", () => send({ type: "resolve", id: x.id }), "quiet"));
+    c.appendChild(bar);
+  }
+  return c;
 }
 
 function commentButton(target: string): HTMLButtonElement {

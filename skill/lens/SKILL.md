@@ -194,10 +194,13 @@ PatchLens shows him where the task stands — Analysis › commits › Pre-commi
 Before push › PR. Git knows *what* changed; you write *why*; **he approves,
 you act**. Details and edge cases: `references/timeline.md`.
 
-1. **Before every step**: `patchlens inputs` — his comments. Act on them, then
-   answer *in the language he wrote in*: `patchlens inputs done <id> --reply
-   "…"` (done = acted on, even in another shape — say how and why), or `seen`
-   (read, not acting yet — say why).
+1. **Before every step**: `patchlens inputs` — his comments, each a
+   conversation (his messages ↪, your answers ↳). Act on them, then answer *in
+   the language he wrote in*: `patchlens inputs reply <id> "…"` — an answer or
+   a question back, it stays his to reply to; `patchlens inputs done <id>
+   --reply "…"` — acted on, settled (say how and why); `seen <id> --reply
+   "…"` — read, not acting yet (say why). His reply reopens a comment, even a
+   done one: answer the newest message, not the first.
 2. **Stage, then `patchlens precommit`**; write in `lens/precommit.yaml` the
    commit's `why` and each change's (`tile: <id>` where a change carries out an
    analysis tile; `uses: [<symbol>, {to: <symbol>, label: reads}]` where it
@@ -244,8 +247,12 @@ patchlens inputs                              # open ones? answer or act on them
 patchlens approved commit; echo "exit $?"     # (or push / pr)
 #     exit 0 → commit / push / draft PR.  exit 1 → stop: stale or not approved.
 
-# 2b. COMMENT — read, act or answer, then wait again; no commit, push or PR:
+# 2b. COMMENT (exit 4) — a new comment, or his reply in a conversation. No
+#     commit, push or PR. Read the whole thread, answer or act, then start the
+#     same wait again AT ONCE — he is still deciding on the approval:
 patchlens inputs
+patchlens inputs reply <id> "…"               # or: done <id> --reply "…" when settled
+patchlens wait --for commit                   # (or push / pr) — in the background again
 
 # 2c. TIMEOUT — tell him which stage waits ("Pre-commit" / "Before push" / "PR"); stop.
 

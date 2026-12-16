@@ -9,6 +9,13 @@ Everything here was found by running the timeline end to end in a sandbox
 - A comment that rests on a wrong assumption: say so politely, do the sensible
   version, offer his literal version if he still wants it. Mark it `done`.
 - `seen` is for "read, not acting yet" — and the reply says why.
+- A comment is a conversation. `reply` answers and leaves it to him: he
+  replies (it opens again and wakes `wait`) or presses Resolve. Use `done`
+  only when it is settled on your side; his reply reopens even a done one.
+- Answer the newest message of the thread; do not repeat earlier answers.
+- While a stage waits for his approval, every comment ends with the same
+  `wait` started again — the conversation happens inside the wait, not
+  instead of it.
 
 ## Pre-commit
 

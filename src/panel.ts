@@ -20,7 +20,7 @@ import { locate, type Located } from "./resolve/locate";
 import { fileOutline, listDir } from "./tree";
 import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
 import { addApproval, INDEX_KIND, judge, readApprovals } from "./approvals";
-import { addInput, readInputs } from "./inputs";
+import { addInput, readInputs, replyInput, resolveInput } from "./inputs";
 import { missingWhys, parseNote, readNotes, driftAcross, type CommitNote, type ReadNote } from "./commits";
 import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges } from "./git";
 import { renderUnified } from "./diffhtml";
@@ -420,6 +420,15 @@ export class LensPanel {
       case "comment": {
         if (!m.text.trim()) return;
         await addInput(this.lensDir, { phase: m.phase, target: m.target, where: m.where, text: m.text.trim() });
+        return this.load();
+      }
+      case "reply": {
+        if (!m.text.trim()) return;
+        await replyInput(this.lensDir, m.id, m.text.trim());
+        return this.load();
+      }
+      case "resolve": {
+        await resolveInput(this.lensDir, m.id);
         return this.load();
       }
       case "diff": return this.sendDiff(m);

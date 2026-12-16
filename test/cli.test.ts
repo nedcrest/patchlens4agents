@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { buildSync } from "esbuild";
@@ -267,6 +267,16 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   assert.equal(r1.code, 4, r1.out);
   assert.match(r1.out, /^COMMENT — NOT AN APPROVAL/m);
   assert.match(r1.out, /c1 .*why two\?/);
+
+  // The agent answers; his reply to that answer wakes the next wait too.
+  const reply = spawnSync(process.execPath, [cli, "inputs", "reply", "c1", "Pairs, see the caller.", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.equal(reply.status, 0, reply.stderr);
+  const w1b = waitFor("--timeout", "20s");
+  setTimeout(() => appendFileSync(path.join(lensDir, "inputs.jsonl"),
+    JSON.stringify({ id: "c1", status: "open", add: { by: "you", text: "which caller?", at: "t3" } }) + "\n"), 1200);
+  const r1b = await w1b;
+  assert.equal(r1b.code, 4, r1b.out);
+  assert.match(r1b.out, /c1 .*he replied: which caller\?/);
 
   // His approval while waiting: exit 0.
   const w2 = waitFor("--timeout", "20s");

@@ -97,6 +97,9 @@ export type ToHost =
   /** `gen`: the drawing he approved from — the host refuses if anything moved since. */
   | { type: "approve"; kind: "commit" | "push" | "pr"; gen: number }
   | { type: "comment"; phase: "plan" | "precommit"; target: string; where: string; text: string }
+  /** His reply in a comment's conversation, and his "Resolve" (IDEAS 38). */
+  | { type: "reply"; id: string; text: string }
+  | { type: "resolve"; id: string }
   | { type: "diff"; key: string; repo: string; sha: string; path: string; start?: number; end?: number; gen: number }
   /** His click on "Reload Window" in the newer-build banner. */
   | { type: "reload" };

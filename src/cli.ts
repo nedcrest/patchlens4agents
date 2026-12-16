@@ -26,7 +26,7 @@ import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
 import { judge, readApprovals, type Verdict } from "./approvals";
-import { readInputs, updateInput, type Input } from "./inputs";
+import { hisTurns, readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { flowLayout } from "./flow";
 import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, localOnly, reposOf, stagedChanges, taskOfBranch } from "./git";
@@ -57,7 +57,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
                                            run it in the background — it is a wake-up,
                                            not an approval: check with 'approved' after
   patchlens inputs [--all]                 his comments in the lens (open ones); read them before each step
-  patchlens inputs seen|done <id> [--reply "…"]   mark one, with the answer he will read under it
+  patchlens inputs reply <id> "…"          answer a comment; it stays open for him to reply (his reply wakes wait)
+  patchlens inputs seen|done <id> [--reply "…"]   mark one read, or settled, with the answer he will read under it
   patchlens pr-draft [--force]             write lens/pr.md from the lens and the notes: the PR text he will approve
   patchlens approved commit | push | pr    whether he approved, in the lens, exactly what is there now (exit 0):
                                            the staged changes / the HEADs / the PR text; any change makes it stale.
@@ -546,6 +547,16 @@ async function inputsCmd(args: Args): Promise<number> {
   const dir = await lensDirFor(args);
   if (!dir) { console.error(NO_LENS); return 2; }
   const [, sub, id] = args._;
+  if (sub === "reply") {
+    // An answer that keeps the conversation going: seen, not done — it is
+    // his turn now, or the agent's work. `done --reply` settles it.
+    const text = args._.slice(3).join(" ") || (typeof args.reply === "string" ? args.reply : "");
+    if (!id || !text.trim()) { console.error(`usage: patchlens inputs reply <id> "…"`); return 2; }
+    const ok = await updateInput(dir, id, "seen", text.trim());
+    if (!ok) { console.error(`no comment '${id}'`); return 1; }
+    console.log(`${id}: answered — he reads it under his comment; keep waiting (patchlens wait)`);
+    return 0;
+  }
   if (sub === "seen" || sub === "done") {
     if (!id) { console.error(`usage: patchlens inputs ${sub} <id> [--reply "…"]`); return 2; }
     const ok = await updateInput(dir, id, sub, typeof args.reply === "string" ? args.reply : undefined);
@@ -558,8 +569,9 @@ async function inputsCmd(args: Args): Promise<number> {
   if (!shown.length) { console.log(args.all === "true" ? "no comments" : "no open comments"); return 0; }
   for (const x of shown) {
     console.log(`${x.status === "open" ? yellow("●") : dim("○")} ${x.id}  ${dim(x.phase + " · " + x.where)}`);
+    if (x.quote) console.log(dim(`    on: "${x.quote.length > 200 ? x.quote.slice(0, 200) + "…" : x.quote}"`));
     console.log(`    ${x.text}`);
-    if (x.reply) console.log(dim(`    ↳ ${x.reply}`));
+    for (const m of x.thread) console.log(m.by === "agent" ? dim(`    ↳ you (agent): ${m.text}`) : `    ↪ he: ${m.text}`);
   }
   return 0;
 }
@@ -618,8 +630,11 @@ async function approved(args: Args): Promise<number> {
 }
 
 /** Comments he left since the wait began. */
-async function newComments(dir: string, seen: Set<string>): Promise<Input[]> {
-  return (await readInputs(dir)).filter((x) => !seen.has(x.id) && x.status === "open");
+/** New comments, and comments he replied to again, since `turns` was taken. */
+async function newComments(dir: string, turns: Map<string, number>): Promise<Input[]> {
+  const all = await readInputs(dir);
+  const now = hisTurns(all);
+  return all.filter((x) => x.status === "open" && (now.get(x.id) ?? 0) > (turns.get(x.id) ?? 0));
 }
 
 /**
@@ -643,7 +658,7 @@ async function waitCmd(args: Args): Promise<number> {
     return 5;
   }
   const deadline = Date.now() + parseDuration(typeof args.timeout === "string" ? args.timeout : "30m");
-  const seen = new Set((await readInputs(dir)).map((x) => x.id));
+  const seen = hisTurns(await readInputs(dir));
   for (;;) {
     // A comment first: he may have commented and approved in one go; the agent reads it before acting.
     const fresh = await newComments(dir, seen);
@@ -662,8 +677,11 @@ function wokeApproved(kind: Stage, open = 0): number {
 
 function wokeComment(fresh: Input[]): number {
   console.log("COMMENT — NOT AN APPROVAL. Do not commit, push or open a PR on this.");
-  for (const x of fresh) console.log(`  ${x.id} (${x.where}): ${x.text}`);
-  console.log("Read and answer: patchlens inputs; then wait again.");
+  for (const x of fresh) {
+    const last = [...x.thread].reverse().find((m) => m.by === "you");
+    console.log(last ? `  ${x.id} (${x.where}) — he replied: ${last.text}` : `  ${x.id} (${x.where}): ${x.text}`);
+  }
+  console.log("Read the conversation (patchlens inputs), answer it (patchlens inputs reply <id> \"…\", or done <id> --reply \"…\" when settled), then start wait again.");
   return 4;
 }
 
