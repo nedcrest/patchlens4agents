@@ -26,6 +26,7 @@ import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
 import { judge, readApprovals, textHash, type Verdict } from "./approvals";
+import { validLang } from "./lang";
 import { hisTurns, readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { flowLayout } from "./flow";
@@ -76,7 +77,9 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
 Exit code: 0 clean, 1 problems found, 2 usage error.`;
 
 async function main(argv: string[]): Promise<number> {
-  const args = parseArgs(argv);
+  const parsed = parseArgs(argv);
+  if ("error" in parsed) { console.error(parsed.error); return 2; }
+  const args = parsed;
   if (args.version || args._[0] === "version") { console.log(`patchlens ${BUILD}`); return 0; }
   switch (args._[0]) {
     case "check": return check(args._[1] ?? (typeof args.lens === "string" ? args.lens : undefined));
@@ -103,12 +106,23 @@ async function main(argv: string[]): Promise<number> {
 
 interface Args { _: string[]; [k: string]: string | string[] | undefined }
 
-function parseArgs(argv: string[]): Args {
+/** Flags that take a value: the next word is it, whatever it looks like — an
+ *  empty string or a reply that starts with "--" is still his text, never
+ *  "true" (fourth audit, P1). The rest are switches. `--flag=value` works too. */
+const VALUE_FLAGS = new Set(["lang", "reply", "lens", "root", "title", "agent", "timeout", "for"]);
+
+function parseArgs(argv: string[]): Args | { error: string } {
   const out: Args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith("--")) out[a.slice(2)] = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "true";
-    else out._.push(a);
+    if (!a.startsWith("--") || a === "--") { out._.push(a); continue; }
+    const eq = a.indexOf("=");
+    const name = eq > 0 ? a.slice(2, eq) : a.slice(2);
+    if (eq > 0) out[name] = a.slice(eq + 1);
+    else if (VALUE_FLAGS.has(name)) {
+      if (i + 1 >= argv.length) return { error: `--${name} needs a value: --${name} "…"` };
+      out[name] = argv[++i];
+    } else out[name] = "true";
   }
   return out;
 }
@@ -909,6 +923,9 @@ async function init(args: Args): Promise<number> {
   // The prose language: asked for, else the user's standing choice in git config.
   const lang = (typeof args.lang === "string" ? args.lang
     : (await promisify(execFile)("git", ["config", "--get", "patchlens.lang"]).catch(() => undefined))?.stdout ?? "").trim();
+  // `--lang ""` or `--lang en`: English, over any standing choice. Anything
+  // else must be a language tag, not a typo written into the lens.
+  if (lang && !validLang(lang)) { console.error(`--lang '${lang}' is not a language tag (uk, en, pt-BR …)`); return 2; }
   // .analysis above the repositories (his layout, or `place beside`): the base
   // is not a repository, so without repos: no approval could ever pass. The
   // repository we stand in is the first one.

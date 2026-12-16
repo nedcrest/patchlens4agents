@@ -70,6 +70,15 @@ test("where and init: a new task folder, then the existing one", () => {
   assert.equal(run("init", "SHOP-10", "uk", "--root", root, "--lang", "uk").status, 0);
   assert.match(readFileSync(path.join(root, "SHOP-10-uk/lens/analysis.yaml"), "utf8"), /^lang: "uk"/m);
   assert.equal(run("check", path.join(root, "SHOP-10-uk")).status, 0);
+  // Flags with a value take the next word as it is (fourth audit, P1).
+  assert.equal(run("init", "SHOP-11", "en", "--root", root, "--lang", "").status, 0);   // English, over git config
+  assert.doesNotMatch(readFileSync(path.join(root, "SHOP-11-en/lens/analysis.yaml"), "utf8"), /^lang:/m);
+  const typo = run("init", "SHOP-12", "x", "--root", root, "--lang", "true");
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /not a language tag/);
+  const bare = run("inputs", "done", "c1", "--reply");
+  assert.equal(bare.status, 2);
+  assert.match(bare.stderr, /--reply needs a value/);
 });
 
 test("paths outside the base are refused; a symlinked .analysis keeps its logical base", () => {
