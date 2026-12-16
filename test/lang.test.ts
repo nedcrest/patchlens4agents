@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readLang, validLang, writeLang } from "../src/lang";
+import { readLang, readLangOrUnknown, validLang, writeLang } from "../src/lang";
 
 test("lang codes: short codes and regions; empty is English; junk is refused", () => {
   for (const ok of ["", "uk", "de", "pt-BR", "zh-Hant"]) assert.equal(validLang(ok), true, ok);
@@ -25,4 +25,12 @@ test("lang: written to and read from git config --global; empty removes it", asy
   } finally {
     if (prev === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = prev;
   }
+});
+
+test("lang: git that cannot be asked is unknown, not English (fourth audit, D3)", async () => {
+  const prev = process.env.PATH;
+  process.env.PATH = "";                                            // no git to run
+  try {
+    assert.equal(await readLangOrUnknown(), undefined);
+  } finally { process.env.PATH = prev; }
 });

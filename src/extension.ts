@@ -14,7 +14,7 @@ import { LensesView, SettingsView } from "./views";
 import { BUILD } from "./build";
 import { readPlace, writePlace, type Place } from "./place";
 import { readFileSync } from "node:fs";
-import { LANGS, readLang, validLang, writeLang } from "./lang";
+import { LANGS, readLang, readLangOrUnknown, validLang, writeLang } from "./lang";
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const lenses = new LensesView();
@@ -129,7 +129,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("patchlens.lensLanguage")) {
         const v = (vscode.workspace.getConfiguration("patchlens").get<string>("lensLanguage") ?? "").trim();
-        void readLang().then((now) => (v === now ? settings.refresh() : setLang(v)));
+        void readLangOrUnknown().then((now) => (now === undefined || v === now ? settings.refresh() : setLang(v)));
       } else if (e.affectsConfiguration("patchlens.analysisRoots")) void rewatch();
       else if (e.affectsConfiguration("patchlens")) void settings.refresh();
     }),
@@ -150,7 +150,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   await rewatch();
   watchBuild(ctx);
   // Changed in a terminal (git config) since the last start: show that in the setting.
-  void readLang().then(async (now) => {
+  // git not answering is not "no language": then his setting is left as it is.
+  void readLangOrUnknown().then(async (now) => {
+    if (now === undefined) return;
     const cfg = vscode.workspace.getConfiguration("patchlens");
     if ((cfg.get<string>("lensLanguage") ?? "") !== now) await cfg.update("lensLanguage", now || undefined, vscode.ConfigurationTarget.Global);
   });

@@ -13,8 +13,19 @@ export function validLang(v: string): boolean {
   return v === "" || /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(v);
 }
 
+/** The standing choice; "" when none is set (English). undefined when git
+ *  could not be asked at all — never mistaken for "none", which would clear
+ *  his setting at startup (fourth audit, D3). */
+export async function readLangOrUnknown(): Promise<string | undefined> {
+  try { return (await run("git", ["config", "--global", "--get", "patchlens.lang"])).stdout.trim(); } catch (e) {
+    // `git config --get` exits 1, silently, when the key is not set.
+    const err = e as { code?: number; stderr?: string };
+    return err.code === 1 && !String(err.stderr ?? "").trim() ? "" : undefined;
+  }
+}
+
 export async function readLang(): Promise<string> {
-  try { return (await run("git", ["config", "--global", "--get", "patchlens.lang"])).stdout.trim(); } catch { return ""; }
+  return (await readLangOrUnknown()) ?? "";
 }
 
 /** Writes the user's standing choice; "" removes it (English). */
