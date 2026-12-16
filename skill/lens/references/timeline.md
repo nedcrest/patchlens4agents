@@ -13,6 +13,8 @@ Everything here was found by running the timeline end to end in a sandbox
   replies (it opens again and wakes `wait`) or presses Resolve. Use `done`
   only when it is settled on your side; his reply reopens even a done one.
 - Answer the newest message of the thread; do not repeat earlier answers.
+- `where: the whole commit` is a comment on the pre-commit as a set — its
+  scope, its split, its message — not on one change. Answer it the same way.
 - While a stage waits for his approval, every comment ends with the same
   `wait` started again — the conversation happens inside the wait, not
   instead of it.

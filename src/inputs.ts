@@ -35,6 +35,9 @@ export interface Input {
   reply?: string;
   /** When the agent marked it done: until the task's next commit the tab shows it open, then as history. */
   doneAt?: string;
+  /** He pressed Resolve: settled on his side. The agent's `done` is the
+   *  agent's word that it is acted on — only his Resolve closes the talk. */
+  resolved?: boolean;
 }
 
 /** A line of inputs.jsonl: a new comment, or an update to one (status, a message). */
@@ -88,12 +91,12 @@ export async function updateInput(lensDir: string, id: string, status: InputStat
 /** His reply in the tab: the conversation goes on, and the comment is open
  *  again — the agent owes an answer (a reply to a done one reopens it). */
 export async function replyInput(lensDir: string, id: string, text: string): Promise<boolean> {
-  return append(lensDir, { id, status: "open", add: { by: "you", text, at: new Date().toISOString() } });
+  return append(lensDir, { id, status: "open", resolved: false, add: { by: "you", text, at: new Date().toISOString() } });
 }
 
 /** He settles it himself in the tab. */
 export async function resolveInput(lensDir: string, id: string): Promise<boolean> {
-  return append(lensDir, { id, status: "done", doneAt: new Date().toISOString() });
+  return append(lensDir, { id, status: "done", resolved: true, doneAt: new Date().toISOString() });
 }
 
 /** How many times he has spoken in each conversation — `wait` wakes when that grows. */

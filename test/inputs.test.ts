@@ -34,9 +34,14 @@ test("a comment is a conversation: his reply reopens it, resolve settles it", as
   assert.deepEqual(got.thread.map((m) => [m.by, m.text]), [["agent", "Both halves change one query."], ["you", "Still: split the tests out."]]);
   assert.ok(hisTurns(await readInputs(dir)).get(a.id)! > t0!);         // wait wakes on this
   await updateInput(dir, a.id, "done", "Split into two commits.");
+  got = (await readInputs(dir))[0];
+  assert.deepEqual([got.status, !!got.resolved], ["done", false]);    // the agent's done: still his to resolve
   await resolveInput(dir, a.id);
   got = (await readInputs(dir))[0];
-  assert.deepEqual([got.status, got.thread.length, got.text], ["done", 3, "Why one commit, not two?"]);
+  assert.deepEqual([got.status, got.resolved, got.thread.length, got.text], ["done", true, 3, "Why one commit, not two?"]);
+  await replyInput(dir, a.id, "One more thing.");                      // a reply reopens even a resolved one
+  got = (await readInputs(dir))[0];
+  assert.deepEqual([got.status, got.resolved], ["open", false]);
   assert.equal(await replyInput(dir, "nope", "x"), false);
 });
 

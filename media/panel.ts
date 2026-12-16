@@ -738,6 +738,14 @@ function renderCommitView(main: HTMLElement): void {
   head.appendChild(el("h2", "commit-subject", c.subject));
   if (data?.why) head.appendChild(htmlEl("p", "summary", data.why));
   else head.appendChild(el("p", "muted", c.noted ? "The note has no 'why' for the commit yet." : "No note yet — `patchlens note-commit " + c.short + "` writes one."));
+  // A question about the commit as a whole, right under its description
+  // (IDEAS 38): answered here, kept in the lens, not lost in a terminal.
+  if (c.sha === "staged") {
+    const bar = el("div", "bar");
+    bar.appendChild(commentButton(COMMIT_TARGET, "Comment on the commit", "A question or a remark about the whole commit, not one change"));
+    head.appendChild(bar);
+    head.appendChild(commentsEl(COMMIT_TARGET, "precommit", "the whole commit"));
+  }
   // The commit message as written: what the author told git, in full.
   if (data?.message.length || data?.trailers.length) {
     const msg = el("details", "commit-message");
@@ -1200,10 +1208,13 @@ function threadEl(x: Input): HTMLElement {
   const c = el("div", `comment c-${x.status}`);
   const thread = x.thread ?? [];
   const lastBy = thread.length ? thread[thread.length - 1].by : "you";
-  const words = x.status === "done" ? "done"
+  // The same everywhere a comment is drawn: Reply always; Resolve until he
+  // resolved it — the agent's "done" is its word, his Resolve closes the talk.
+  const words = x.resolved ? "resolved by you"
+    : x.status === "done" ? "the agent marked it done — resolve it, or reply if it is not"
     : x.status === "open" ? (thread.length ? "your reply — the agent has not read it yet" : "open — the agent has not read it")
     : lastBy === "agent" ? "the agent answered — reply if it is not settled, or resolve" : "the agent has read it";
-  c.appendChild(el("span", "c-status", x.status === "done" ? "✓" : x.status === "seen" ? "👁" : "●"));
+  c.appendChild(el("span", "c-status", x.resolved ? "✓" : x.status === "done" ? "☑" : x.status === "seen" ? "👁" : "●"));
   if (x.quote) c.appendChild(el("blockquote", "c-quote", x.quote));
   c.appendChild(el("span", "c-text", x.text));
   c.appendChild(el("span", "c-state", words));
@@ -1230,15 +1241,18 @@ function threadEl(x: Input): HTMLElement {
   } else {
     const bar = el("div", "bar c-actions");
     bar.appendChild(button("Reply", "Answer the agent — the comment opens again", () => { commenting = key; renderMain(); }, "quiet"));
-    if (x.status !== "done") bar.appendChild(button("Resolve", "Settled: nothing more for the agent here", () => send({ type: "resolve", id: x.id }), "quiet"));
+    if (!x.resolved) bar.appendChild(button("Resolve", "Settled: nothing more for the agent here", () => send({ type: "resolve", id: x.id }), "quiet"));
     c.appendChild(bar);
   }
   return c;
 }
 
-function commentButton(target: string): HTMLButtonElement {
-  return button("Comment", "Say something to the agent about this", () => { commenting = target; renderMain(); }, "quiet");
+function commentButton(target: string, label = "Comment", title = "Say something to the agent about this"): HTMLButtonElement {
+  return button(label, title, () => { commenting = target; renderMain(); }, "quiet");
 }
+
+/** The comment target of the pre-commit as a whole. */
+const COMMIT_TARGET = "commit:staged";
 
 // ─────────────────────────────── the diff drawer ───────────────────────────────
 //
