@@ -262,6 +262,8 @@ function renderMain(): void {
   const main = document.getElementById("main");
   if (!main) return render();
   stopRedraws();
+  // The selection it belonged to is gone with the old drawing (fourth audit, C3).
+  if (selPop) selPop.style.display = "none";
   const scroll = window.scrollY;
   main.textContent = "";
   if (inCommitView()) {
@@ -1232,19 +1234,21 @@ function commentsEl(target: string, phase: "plan" | "precommit" | "pr", where: s
     // A comment on a selection carries the words he selected (the PR text).
     const quote = target === PR_TARGET ? quoting : "";
     if (quote) box.appendChild(el("blockquote", "c-quote", quote));
+    // A draft per quote: a comment on the whole PR and one on a selection never share text.
+    const dkey = quote ? `${target}\u0000${quote}` : target;
     const ta = el("textarea", "c-input");
     ta.placeholder = quote ? "A comment on the selected text — the agent reads it before its next step"
       : "A comment for the agent about this — it reads it before its next step";
-    ta.value = drafts.get(target) ?? "";
-    ta.addEventListener("input", () => drafts.set(target, ta.value));
+    ta.value = drafts.get(dkey) ?? "";
+    ta.addEventListener("input", () => drafts.set(dkey, ta.value));
     ta.addEventListener("click", (e) => e.stopPropagation());
     box.appendChild(ta);
     const bar = el("div", "bar");
     bar.appendChild(button("Send to the agent", "Adds it to the lens; the agent reads open comments with patchlens inputs", () => {
-      const text = (drafts.get(target) ?? "").trim();
+      const text = (drafts.get(dkey) ?? "").trim();
       if (!text) return;
       send({ type: "comment", phase, target, where, text, ...(quote ? { quote } : {}) });
-      drafts.delete(target);
+      drafts.delete(dkey);
       commenting = "";
       quoting = "";
     }, "on"));
@@ -1354,7 +1358,8 @@ function threadEl(x: Input): HTMLElement {
 }
 
 function commentButton(target: string, label = "Comment", title = "Say something to the agent about this"): HTMLButtonElement {
-  return button(label, title, () => { commenting = target; renderMain(); }, "quiet");
+  // A plain "Comment" never carries a selection made earlier (fourth audit, C1).
+  return button(label, title, () => { commenting = target; quoting = ""; renderMain(); }, "quiet");
 }
 
 /** The comment target of the pre-commit as a whole. */

@@ -70,7 +70,8 @@ Everything here was found by running the timeline end to end in a sandbox
 - The approval holds for the text he read: edit it after his approval and the
   approval goes stale — ask again.
 - His comments on the PR text come as `phase: pr`, `where: the PR text`; a
-  comment on words he selected shows them as `on: "…"`. Find those words in
+  comment on words he selected shows them as `on: "…"` — the text as the tab
+  shows it, without markdown marks (`**`, backticks). Find those words in
   `pr.md`, change them or answer why not, and reply. A changed `pr.md` makes
   his approval stale — that is right: he approves the text after the change.
 
