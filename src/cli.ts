@@ -53,24 +53,25 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens status [--json]                where the task stands and the one command to run next: comments owed an
                                            answer, the pre-commit, every approval, notes, the PR (read this first)
   patchlens why <path[#symbol]> "…" [--tile <id>]   write one why into precommit.yaml, quoted right —
-  patchlens why --commit "…"                  safer than editing the YAML by hand (a ': ' in a why breaks it)
+  patchlens why --commit "…"                  safer than editing the YAML by hand (a ': ' in a why breaks it);
+                                           a why that starts with "--" goes after a bare --
   patchlens uses <path[#symbol]> <what it uses> [--label reads]   add an arrow of the logical layout
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
-  patchlens wait --for commit|push|pr [--timeout 30m]
+  patchlens wait --for commit|push|pr [--timeout 30m] [--json]
                                            block until he approves that stage, rejects it or comments
                                            (exit 0 approved, 4 comment or reply, 6 rejected — with his
                                            reason, 3 timed out, 5 push with no remote: nothing to push);
                                            run it in the background — it is a wake-up,
                                            not an approval: check with 'approved' after
-  patchlens inputs [--all]                 his comments in the lens (open ones); read them before each step
+  patchlens inputs [--all] [--json]        his comments in the lens (open ones); read them before each step
   patchlens inputs reply <id> "…"          answer a comment; it stays open for him to reply (his reply wakes wait)
   patchlens inputs seen|done <id> [--reply "…"]   mark one read, or settled, with the answer he will read under it
   patchlens pr-draft [--force]             write lens/pr.md from the lens and the notes: the PR text he will approve
   patchlens pr-opened <url>                record that you opened the PR: the tab shows it as open on the remote,
                                            not as an outdated approval (gh, when installed, is asked too)
-  patchlens approved commit | push | pr    whether he approved, in the lens, exactly what is there now (exit 0):
+  patchlens approved commit|push|pr [--json]  whether he approved, in the lens, exactly what is there now (exit 0):
                                            the staged changes and whys / the HEADs / the PR text. Exit 1 not
                                            approved yet, 6 he rejected it, 7 stale (changed since his approval),
                                            5 push with no remote. There is no 'approve' command: only he approves
@@ -128,7 +129,10 @@ function parseArgs(argv: string[]): Args | { error: string } {
   const out: Args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (!a.startsWith("--") || a === "--") { out._.push(a); continue; }
+    // After a bare "--" every word is text, even one that starts with "--":
+    // patchlens why m.py#a -- "--json is new here".
+    if (a === "--") { out._.push(...argv.slice(i + 1)); break; }
+    if (!a.startsWith("--")) { out._.push(a); continue; }
     const eq = a.indexOf("=");
     const name = eq > 0 ? a.slice(2, eq) : a.slice(2);
     if (eq > 0) out[name] = a.slice(eq + 1);
@@ -597,7 +601,8 @@ async function inputsCmd(args: Args): Promise<number> {
     if (!id || !text.trim()) { console.error(`usage: patchlens inputs reply <id> "…"`); return 2; }
     const ok = await updateInput(dir, id, "seen", text.trim());
     if (!ok) { console.error(`no comment '${id}'`); return 1; }
-    console.log(`${id}: answered — he reads it under his comment; keep waiting (patchlens wait)`);
+    // Not "keep waiting" blindly: a no may stand, or the approval may have come (idea 40).
+    console.log(`${id}: answered — he reads it under his comment. next: patchlens status (it names the wait, or the rework a rejection needs)`);
     return 0;
   }
   if (sub === "seen" || sub === "done") {
@@ -609,6 +614,7 @@ async function inputsCmd(args: Args): Promise<number> {
   }
   const all = await readInputs(dir);
   const shown = args.all === "true" ? all : all.filter((x) => x.status === "open");
+  if (args.json === "true") { console.log(JSON.stringify(shown)); return 0; }
   if (!shown.length) { console.log(args.all === "true" ? "no comments" : "no open comments"); return 0; }
   for (const x of shown) {
     console.log(`${x.status === "open" ? yellow("●") : dim("○")} ${x.id}  ${dim(x.phase + " · " + x.where)}`);
@@ -653,39 +659,51 @@ async function stageVerdict(dir: string, base: string, repos: string[], kind: St
  */
 async function approved(args: Args): Promise<number> {
   const kind = args._[1];
-  if (!isStage(kind)) { console.error("usage: patchlens approved commit | push | pr"); return 2; }
+  if (!isStage(kind)) { console.error("usage: patchlens approved commit | push | pr [--json]"); return 2; }
   const dir = await lensDirFor(args);
   const loaded = dir && await loadLensIn(dir);
   if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  // --json: the same answer as data, no colours or marks to parse (idea 40).
+  const json = args.json === "true";
+  const answer = (code: number, o: Record<string, unknown>, text: () => void): number => {
+    if (json) console.log(JSON.stringify({ stage: kind, code, ok: code === 0, ...o }));
+    else text();
+    return code;
+  };
   if (kind === "push" && await localOnly(await reposOf(loaded.base, loaded.lens.repos))) {
-    console.log(`${red("✗")} push: ${LOCAL_ONLY}`);
-    return 5;
+    return answer(5, { why: LOCAL_ONLY, next: "tell him the commits stay local" }, () => console.log(`${red("✗")} push: ${LOCAL_ONLY}`));
   }
   // An open PR is past its approval: nothing to open, one message (idea 39).
   if (kind === "pr") {
     const repos = await reposOf(loaded.base, loaded.lens.repos);
     const o = await openPr(dir, repos[0]?.dir ?? "", repos.length ? (await pushTarget(repos[0].dir)).branch : "");
     if (o) {
-      console.log(`${red("✗")} pr: already ${o.state === "open" ? "open" : o.state} — ${o.url}`);
-      console.log(dim("  nothing to open: commits pushed to its branch go into it; never open a second one"));
-      return 1;
+      return answer(1, { why: `already ${o.state}`, url: o.url, next: "nothing to open — never open a second PR" }, () => {
+        console.log(`${red("✗")} pr: already ${o.state === "open" ? "open" : o.state} — ${o.url}`);
+        console.log(dim("  nothing to open: commits pushed to its branch go into it; never open a second one"));
+      });
     }
   }
   const v = await stageVerdict(dir, loaded.base, loaded.lens.repos, kind);
-  console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);
-  if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
-  // Version skew: the tab that approved ran another build than this CLI.
-  if (v.approval?.build && v.approval.build !== BUILD && BUILD !== "dev") {
-    console.log(dim(`  note: approved in a tab running PatchLens ${v.approval.build}; this CLI is ${BUILD}. If the check and the tab disagree, he reloads the window and approves again.`));
-  }
   const stage = { commit: ["Pre-commit", "commit"], push: ["Before push", "push"], pr: ["PR", "open the PR"] }[kind];
-  if (v.rejected !== undefined && !v.reworked) console.log(dim(`  he rejected it: rework, then ask him to look at "${stage[0]}" again — do not ${stage[1]} before a new approval`));
-  else if (v.reworked) console.log(dim(`  reworked since his no: ask him to look at "${stage[0]}" again and wait — do not ${stage[1]} before a new approval`));
-  else if (!v.ok) console.log(dim(`  ask him to look at "${stage[0]}" in the lens and approve — do not ${stage[1]} before`));
+  const hint = v.rejected !== undefined && !v.reworked ? `he rejected it: rework, then ask him to look at "${stage[0]}" again — do not ${stage[1]} before a new approval`
+    : v.reworked ? `reworked since his no: ask him to look at "${stage[0]}" again and wait — do not ${stage[1]} before a new approval`
+    : !v.ok ? `ask him to look at "${stage[0]}" in the lens and approve — do not ${stage[1]} before` : "";
+  const skew = v.approval?.build && v.approval.build !== BUILD && BUILD !== "dev" ? v.approval.build : undefined;
   // One table with wait's (idea 40): 0 approved, 6 his no stands, 7 stale —
   // he approved and something changed — 1 not approved yet (not asked, used
   // up by a commit, reworked since his no), 5 local only.
-  return verdictCode(v);
+  return answer(verdictCode(v), {
+    why: v.why, ...(v.rejected !== undefined ? { reason: v.rejected, reworked: !!v.reworked } : {}),
+    he_saw: v.approval?.commits ?? [], ...(skew ? { approved_in_build: skew, cli_build: BUILD } : {}),
+    next: v.ok ? { commit: "git commit, then patchlens note-commit", push: "git push", pr: "open the draft PR, then patchlens pr-opened <url>" }[kind] : hint,
+  }, () => {
+    console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);
+    if (v.approval?.commits.length) console.log(dim(`  he saw: ${v.approval.commits.join(", ")}`));
+    // Version skew: the tab that approved ran another build than this CLI.
+    if (skew) console.log(dim(`  note: approved in a tab running PatchLens ${skew}; this CLI is ${BUILD}. If the check and the tab disagree, he reloads the window and approves again.`));
+    if (hint) console.log(dim(`  ${hint}`));
+  });
 }
 
 /**
@@ -860,14 +878,20 @@ async function newComments(dir: string, turns: Map<string, number>): Promise<Inp
  */
 async function waitCmd(args: Args): Promise<number> {
   const kind = args.for;
-  if (!isStage(kind)) { console.error("usage: patchlens wait --for commit | push | pr [--timeout 30m]"); return 2; }
+  if (!isStage(kind)) { console.error("usage: patchlens wait --for commit | push | pr [--timeout 30m] [--json]"); return 2; }
   const dir = await lensDirFor(args);
   const loaded = dir && await loadLensIn(dir);
   if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  waitJson = args.json === "true";
   // Nothing to wait for: no approval of a push can come where there is no remote.
   if (kind === "push" && await localOnly(await reposOf(loaded.base, loaded.lens.repos))) {
-    console.log(`LOCAL ONLY — ${LOCAL_ONLY}. The task's commits stay local; tell him, and do not wait for a push.`);
-    return 5;
+    return woke(5, { event: "local_only", stage: kind, why: LOCAL_ONLY, next: "tell him the commits stay local; do not wait for a push" },
+      [`LOCAL ONLY — ${LOCAL_ONLY}. The task's commits stay local; tell him, and do not wait for a push.`]);
+  }
+  // A pre-commit he cannot see can never be approved: say so, do not wait on it (idea 40).
+  if (kind === "commit") {
+    const read = await readPrecommit(dir);
+    if (read.broken) { console.error(brokenPrecommit(path.join(dir, "precommit.yaml"), read.broken)); return 2; }
   }
   const deadline = Date.now() + parseDuration(typeof args.timeout === "string" ? args.timeout : "30m");
   const seen = hisTurns(await readInputs(dir));
@@ -892,35 +916,47 @@ async function waitCmd(args: Args): Promise<number> {
   }
 }
 
+/** --json on wait: one line of data instead of prose (idea 40). */
+let waitJson = false;
+
+/** What woke the wait, in words — with the exact next command last — or as data. */
+function woke(code: number, data: Record<string, unknown> & { next: string }, lines: string[]): number {
+  if (waitJson) console.log(JSON.stringify({ code, ...data }));
+  else { for (const l of lines) console.log(l); console.log(`next: ${data.next}`); }
+  return code;
+}
+
 function wokeApproved(kind: Stage, open = 0): number {
-  console.log(`APPROVED ${kind} — a wake-up, not a licence: now run \`patchlens approved ${kind}\` on its own and act only if it exits 0`);
-  if (open) console.log(`  but ${open} comment${open === 1 ? "" : "s"} from him still open: read them first (patchlens inputs) — act on them or answer before you ${kind === "pr" ? "open the PR" : kind}`);
-  return 0;
+  const lines = [`APPROVED ${kind} — a wake-up, not a licence: now run \`patchlens approved ${kind}\` on its own and act only if it exits 0`];
+  if (open) lines.push(`  but ${open} comment${open === 1 ? "" : "s"} from him still open: read them first (patchlens inputs) — act on them or answer before you ${kind === "pr" ? "open the PR" : kind}`);
+  return woke(0, { event: "approved", stage: kind, open_comments: open, next: open ? "patchlens inputs" : `patchlens approved ${kind}` }, lines);
 }
 
 function wokeComment(fresh: Input[]): number {
-  console.log("COMMENT — NOT AN APPROVAL. Do not commit, push or open a PR on this.");
-  for (const x of fresh) {
+  const lines = ["COMMENT — NOT AN APPROVAL. Do not commit, push or open a PR on this."];
+  const items = fresh.map((x) => {
     const last = [...x.thread].reverse().find((m) => m.by === "you");
-    console.log(last ? `  ${x.id} (${x.where}) — he replied: ${last.text}` : `  ${x.id} (${x.where}): ${x.text}`);
-  }
-  console.log("Read the conversation (patchlens inputs), answer it (patchlens inputs reply <id> \"…\", or done <id> --reply \"…\" when settled), then start wait again.");
-  return 4;
+    lines.push(last ? `  ${x.id} (${x.where}) — he replied: ${last.text}` : `  ${x.id} (${x.where}): ${x.text}`);
+    return { id: x.id, where: x.where, text: last?.text ?? x.text, reply: !!last };
+  });
+  lines.push("Read the conversation (patchlens inputs), answer it, then start wait again.");
+  return woke(4, { event: "comment", comments: items, next: `patchlens inputs reply ${fresh[0].id} "…"   (or done ${fresh[0].id} --reply "…" when settled), then wait again` }, lines);
 }
 
 function wokeRejected(kind: Stage, reason: string): number {
-  console.log(`REJECTED ${kind} — he said no: ${reason}`);
-  console.log(`Do not ${kind === "pr" ? "open the PR" : kind}. Read his reason and his comments (patchlens inputs), rework, ` +
+  const lines = [`REJECTED ${kind} — he said no: ${reason}`,
+    `Do not ${kind === "pr" ? "open the PR" : kind}. Read his reason and his comments (patchlens inputs), rework, ` +
     (kind === "commit" ? "restage and rerun patchlens precommit" : "rewrite lens/pr.md") +
-    `, tell him what changed, and start wait again: only a new approval lifts it.`);
-  return 6;
+    `, tell him what changed, and start wait again: only a new approval lifts it.`];
+  return woke(6, { event: "rejected", stage: kind, reason, next: kind === "commit" ? "rework, restage, patchlens precommit, then wait again" : "rewrite lens/pr.md, then wait again" }, lines);
 }
 
 const LOCAL_ONLY = "nothing to push — no repository of this lens has a remote";
 
 function wokeTimeout(kind: Stage, timeout: unknown): number {
-  console.log(`TIMEOUT — still no approval of "${kind}" after ${typeof timeout === "string" ? timeout : "30m"}. Tell him which stage waits, and stop.`);
-  return 3;
+  const after = typeof timeout === "string" ? timeout : "30m";
+  return woke(3, { event: "timeout", stage: kind, after, next: `tell him "${{ commit: "Pre-commit", push: "Before push", pr: "PR" }[kind]}" waits for him, and stop` },
+    [`TIMEOUT — still no approval of "${kind}" after ${after}. Tell him which stage waits, and stop.`]);
 }
 
 

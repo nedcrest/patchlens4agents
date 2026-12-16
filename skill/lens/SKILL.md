@@ -261,7 +261,9 @@ foreground — stop and tell him which stage waits.
 
 ```bash
 # 1. Read what woke you — the background task's output file. The first word decides.
-cat <the output file>      # APPROVED … | COMMENT — NOT AN APPROVAL … | TIMEOUT … | anything else
+cat <the output file>      # APPROVED … | COMMENT — NOT AN APPROVAL … | REJECTED … | TIMEOUT … | anything else
+                           # its last line, `next: …`, is the exact command to run next
+                           # (`wait`, `approved`, `inputs`, `status` take --json for the same as data)
 
 # 2a. APPROVED — his comments first, then the check, on its own:
 patchlens inputs                              # open ones? answer or act on them first —

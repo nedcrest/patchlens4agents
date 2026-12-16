@@ -221,6 +221,7 @@ test("precommit: a hand-written file that does not parse is never overwritten", 
   assert.match(pre.stderr, /does not read cleanly, so it was left as it is/);
   assert.equal(readFileSync(preFile, "utf8"), bad);
   assert.equal(run2("check").status, 1);                        // check names it too
+  assert.equal(run2("wait", "--for", "commit", "--timeout", "2s").status, 2);   // nothing he could approve: no waiting
   g("commit", "-qm", "Two");
   const note = run2("note-commit");
   assert.equal(note.status, 1);
@@ -285,6 +286,7 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   assert.equal(r1.code, 4, r1.out);
   assert.match(r1.out, /^COMMENT — NOT AN APPROVAL/m);
   assert.match(r1.out, /c1 .*why two\?/);
+  assert.match(r1.out, /^next: patchlens inputs reply c1 "…"/m);                 // the exact next command (idea 40)
 
   // The agent answers; his reply to that answer wakes the next wait too.
   const reply = spawnSync(process.execPath, [cli, "inputs", "reply", "c1", "Pairs, see the caller.", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
@@ -320,6 +322,11 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   const r4 = await w4;
   assert.equal(r4.code, 6, r4.out);
   assert.match(r4.out, /^REJECTED commit — he said no: split the tests out/m);
+  const j = JSON.parse(spawnSync(process.execPath, [cli, "approved", "commit", "--json", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" }).stdout);
+  assert.deepEqual([j.stage, j.code, j.ok, j.reason, j.reworked], ["commit", 6, false, "split the tests out", false]);
+  const jw = await waitFor("--timeout", "5s", "--json");
+  assert.equal(jw.code, 6);
+  assert.deepEqual(JSON.parse(jw.out).event, "rejected");
   const ap = spawnSync(process.execPath, [cli, "approved", "commit", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
   assert.equal(ap.status, 6);                                               // the same code as wait
   assert.match(ap.stdout, /✗ commit: rejected: split the tests out/);
@@ -601,6 +608,9 @@ test("why and uses write precommit.yaml through the CLI, quoted right (idea 40)"
   // The why that broke an agent's hand-written file: a ': ' inside it.
   const w = run7("why", "m.py#a", "Tests — unique (a, b): after the fan-out", "--tile", "ta");
   assert.equal(w.status, 0, w.stderr);
+  const dashed = spawnSync(process.execPath, [cli, "why", "--lens", ".analysis/T-7-x", "m.py#b", "--", "--twice: doubles a"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.equal(dashed.status, 0, dashed.stderr);                            // after "--", a why may start with "--"
+  assert.match(readFileSync(path.join(lensDir, "precommit.yaml"), "utf8"), /why: "--twice: doubles a"/);
   assert.equal(run7("why", "m.py#b", "Doubles a").status, 0);
   assert.equal(run7("why", "--commit", "Bigger numbers: ten").status, 0);
   assert.equal(run7("uses", "m.py#b", "a", "--label", "calls").status, 0);
