@@ -296,17 +296,26 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   assert.match(r3.out, /^TIMEOUT/m);
   // His "Reject" while waiting: exit 6, with his reason; approved says so too.
   const w4 = waitFor("--timeout", "20s");
+  const tree3 = (await indexOf(base, []))[""];
   setTimeout(() => appendFileSync(path.join(lensDir, "approvals.jsonl"),
-    JSON.stringify({ kind: "commit", at: "t2", heads: { "": headSha }, commits: [], rejected: { reason: "split the tests out" } }) + "\n"), 1200);
+    JSON.stringify({ kind: "commit", at: "t2", heads: { "": headSha }, commits: [], index: { "": tree3 }, indexKind: "ls-files-sha1", rejected: { reason: "split the tests out" } }) + "\n"), 1200);
   const r4 = await w4;
   assert.equal(r4.code, 6, r4.out);
   assert.match(r4.out, /^REJECTED commit — he said no: split the tests out/m);
   const ap = spawnSync(process.execPath, [cli, "approved", "commit", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
   assert.equal(ap.status, 1);
   assert.match(ap.stdout, /✗ commit: rejected: split the tests out/);
-  // An old no does not wake the next wait: the agent reworked and waits for a new word.
-  const r5 = await waitFor("--timeout", "2s");
-  assert.equal(r5.code, 3, r5.out);
+  // A no that still stands wakes the next wait at once — the agent may have
+  // woken on a comment sent with it (fourth audit, G1).
+  const r5 = await waitFor("--timeout", "5s");
+  assert.equal(r5.code, 6, r5.out);
+  // Reworked (something else staged): his turn again — wait for his next word.
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 4\n");
+  g("add", "x.py");
+  const r6 = await waitFor("--timeout", "2s");
+  assert.equal(r6.code, 3, r6.out);
+  const ap2 = spawnSync(process.execPath, [cli, "approved", "commit", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.match(ap2.stdout, /reworked since he rejected it \("split the tests out"\)/);
 });
 
 

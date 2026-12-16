@@ -243,7 +243,7 @@ output and its exit code always agree:
 | --- | --- | --- | --- |
 | 0 | `APPROVED` | pressed Approve commit / push / PR | `patchlens approved <stage>` alone; act only on its 0 |
 | 4 | `COMMENT` | wrote a comment, or replied in one | read the thread, answer, start the same `wait` again |
-| 6 | `REJECTED` | pressed Reject, with a reason | do not act; rework, ask again, start `wait` again |
+| 6 | `REJECTED` | pressed Reject, with a reason — or his no still stands and nothing was reworked since | do not act; rework, ask again, start `wait` again |
 | 3 | `TIMEOUT` | nothing yet | tell him which stage waits; stop |
 | 5 | `LOCAL ONLY` | — (no remote: no push stage) | tell him the commits stay local |
 | 2 | (usage / no lens) | — | your command was wrong: fix it, wait again |
@@ -272,8 +272,9 @@ patchlens wait --for commit                   # (or push / pr) — in the backgr
 # 2f. REJECTED (exit 6) — he said no, with a reason (printed). Do not commit or
 #     open the PR. Read the reason and his comments, rework (restage + precommit,
 #     or rewrite pr.md), tell him in one or two sentences what changed, and
-#     start the same wait again. `approved` says "rejected: …" until he
-#     approves anew — a rejection is never lifted by anything you do.
+#     start the same wait again. Until you rework (restage, or rewrite pr.md)
+#     every wait exits 6 at once; after it, `approved` says "reworked since he
+#     rejected it" and his tab asks him again. Only his approval lifts a no.
 
 # 2e. LOCAL ONLY (exit 5, --for push) — no repository has a remote: nothing to
 #     push. The commits stay local; tell him, and do not wait for a push again.

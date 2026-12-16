@@ -25,7 +25,7 @@ import * as path from "node:path";
 import Ajv from "ajv";
 import schema from "../schema/lens.schema.json";
 import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./lens";
-import { judge, readApprovals, type Verdict } from "./approvals";
+import { judge, readApprovals, textHash, type Verdict } from "./approvals";
 import { hisTurns, readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { flowLayout } from "./flow";
@@ -599,6 +599,7 @@ async function stageVerdict(dir: string, base: string, repos: string[], kind: St
   const now = {
     index: kind === "commit" ? await indexOf(base, repos) : undefined,
     text: kind === "pr" ? await fs.readFile(path.join(dir, "pr.md"), "utf8").catch(() => undefined) : undefined,
+    pre: kind === "commit" ? textHash(await fs.readFile(path.join(dir, "precommit.yaml"), "utf8").catch(() => undefined)) : undefined,
   };
   return judge(await readApprovals(dir), kind, await headsOf(base, repos), now);
 }
@@ -626,7 +627,8 @@ async function approved(args: Args): Promise<number> {
     console.log(dim(`  note: approved in a tab running PatchLens ${v.approval.build}; this CLI is ${BUILD}. If the check and the tab disagree, he reloads the window and approves again.`));
   }
   const stage = { commit: ["Pre-commit", "commit"], push: ["Before push", "push"], pr: ["PR", "open the PR"] }[kind];
-  if (v.rejected !== undefined) console.log(dim(`  he rejected it: rework, then ask him to look at "${stage[0]}" again — do not ${stage[1]} before a new approval`));
+  if (v.rejected !== undefined && !v.reworked) console.log(dim(`  he rejected it: rework, then ask him to look at "${stage[0]}" again — do not ${stage[1]} before a new approval`));
+  else if (v.reworked) console.log(dim(`  reworked since his no: ask him to look at "${stage[0]}" again and wait — do not ${stage[1]} before a new approval`));
   else if (!v.ok) console.log(dim(`  ask him to look at "${stage[0]}" in the lens and approve — do not ${stage[1]} before`));
   return v.ok ? 0 : 1;
 }
@@ -662,16 +664,22 @@ async function waitCmd(args: Args): Promise<number> {
   }
   const deadline = Date.now() + parseDuration(typeof args.timeout === "string" ? args.timeout : "30m");
   const seen = hisTurns(await readInputs(dir));
-  // A rejection counts only if it comes after the wait began: an old no the
-  // agent already reworked must not wake it at once, forever.
-  const before = (await readApprovals(dir)).length;
+  // A no that still stands — nothing reworked since — wakes at once: he may
+  // have commented and rejected in one go, and the agent woke on the comment
+  // (fourth audit, G1). A reworked one waits for his next word.
+  const ofKind = async () => (await readApprovals(dir)).filter((a) => a.kind === kind).length;
+  const first = await stageVerdict(dir, loaded.base, loaded.lens.repos, kind);
+  if (first.rejected !== undefined && !first.reworked) return wokeRejected(kind, first.rejected);
+  // Only a new word on this stage counts — a push approval must not wake a
+  // wait for the PR with an old no (G2).
+  const before = await ofKind();
   for (;;) {
     // A comment first: he may have commented and approved in one go; the agent reads it before acting.
     const fresh = await newComments(dir, seen);
     if (fresh.length) return wokeComment(fresh);
     const v = await stageVerdict(dir, loaded.base, loaded.lens.repos, kind);
     if (v.ok) return wokeApproved(kind, (await readInputs(dir)).filter((x) => x.status === "open").length);
-    if (v.rejected !== undefined && (await readApprovals(dir)).length > before) return wokeRejected(kind, v.rejected);
+    if (v.rejected !== undefined && !v.reworked && (await ofKind()) > before) return wokeRejected(kind, v.rejected);
     if (Date.now() > deadline) return wokeTimeout(kind, args.timeout);
     await new Promise((r) => setTimeout(r, 1000));
   }

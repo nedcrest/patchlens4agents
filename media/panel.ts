@@ -692,7 +692,7 @@ function approvalEl(kind: "commit" | "push" | "pr", st: { state: string; why: st
   const box = el("section", `approval a-${st.state}`);
   const head = el("div", "approval-head");
   const words: Record<string, string> = {
-    waiting: "The agent waits for your approval.",
+    waiting: st.why.startsWith("reworked") ? `The agent waits for your approval — ${st.why}.` : "The agent waits for your approval.",
     approved: `Approved — ${st.why}. The agent may go ahead.`,
     stale: `Approval outdated — ${st.why}. Look again and approve.`,
     rejected: `You rejected it: “${st.why}” — the agent reworks it; approve when it is right.`,

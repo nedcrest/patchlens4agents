@@ -9,6 +9,7 @@
 //
 // No `vscode` import: shared by the CLI and the extension.
 
+import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
@@ -26,6 +27,9 @@ export interface Approval {
   text?: string;
   /** For "commit": each repository's staged state — what he saw staged. */
   index?: Record<string, string>;
+  /** For "commit": a hash of precommit.yaml as he read it — the whys are part
+   *  of what he approves (fourth audit, A3). Absent in older approvals. */
+  pre?: string;
   /** The PatchLens build of the tab that recorded it (src/build.ts). */
   build?: string;
   /** How `index` was computed. An approval from an older PatchLens (git
@@ -65,7 +69,17 @@ export interface Verdict {
   ok: boolean; why: string; approval?: Approval;
   /** The latest word on this stage was "Reject": his reason. */
   rejected?: string;
+  /** What he rejected has changed since (restaged, rewritten): his turn again. */
+  reworked?: boolean;
 }
+
+/** A short hash of a text (precommit.yaml, as he read it); undefined for none. */
+export function textHash(text: string | undefined): string | undefined {
+  return text === undefined ? undefined : createHash("sha1").update(text).digest("hex").slice(0, 16);
+}
+
+const sameMap = (a: Record<string, string> | undefined, b: Record<string, string> | undefined) =>
+  JSON.stringify(Object.entries(a ?? {}).sort()) === JSON.stringify(Object.entries(b ?? {}).sort());
 
 /**
  * Whether the latest approval of a kind still holds for these HEADs: every
@@ -75,12 +89,22 @@ export interface Verdict {
  */
 export function judge(
   approvals: Approval[], kind: ApprovalKind, heads: Record<string, string>,
-  now: { index?: Record<string, string>; text?: string } = {},
+  now: { index?: Record<string, string>; text?: string; pre?: string } = {},
 ): Verdict {
   const latest = approvals.filter((a) => a.kind === kind).pop();
   if (!latest) return { ok: false, why: `not approved: "Approve ${kind}" has not been pressed in the lens yet` };
-  // His last word was no: nothing he saw before it is approved, whatever moved since.
-  if (latest.rejected) return { ok: false, why: `rejected: ${latest.rejected.reason}`, approval: latest, rejected: latest.rejected.reason };
+  // His last word was no: nothing is approved until he approves again. Once
+  // what he rejected has changed (restaged, rewritten, committed past), it is
+  // his turn again — the agent reworked it (fourth audit, A2/G1).
+  if (latest.rejected) {
+    const reason = latest.rejected.reason;
+    const same = kind === "commit" ? sameMap(latest.index, now.index) && sameMap(latest.heads, heads) && (latest.pre === undefined || latest.pre === now.pre)
+      : kind === "pr" ? latest.text === now.text && sameMap(latest.heads, heads)
+      : sameMap(latest.heads, heads);
+    return same
+      ? { ok: false, why: `rejected: ${reason}`, approval: latest, rejected: reason }
+      : { ok: false, why: `reworked since he rejected it ("${reason}") — not approved yet`, approval: latest, rejected: reason, reworked: true };
+  }
   // Nothing to compare is never "ok": with no repository found, every old
   // approval would hold forever.
   if (!Object.keys(heads).length) return { ok: false, why: "no repository found for this lens — nothing to judge the approval against", approval: latest };
@@ -94,6 +118,9 @@ export function judge(
     const name = repo || "the repository";
     if (!seen) return { ok: false, why: `stale: ${name} was not part of the approval`, approval: latest };
     if (!head.startsWith(seen) && !seen.startsWith(head)) {
+      // A commit approval is used up by the commit it approved: the next
+      // staging is a new one waiting, not an outdated one (fourth audit, A1).
+      if (kind === "commit") return { ok: false, why: `not approved: the last approval went into a commit (${seen.slice(0, 7)}) — this is a new one` };
       return { ok: false, why: `stale: ${name} moved on after the approval (approved ${seen.slice(0, 7)}, now ${head.slice(0, 7)})`, approval: latest };
     }
   }
@@ -108,6 +135,10 @@ export function judge(
     }
     for (const [repo, tree] of Object.entries(now.index)) {
       if (latest.index?.[repo] !== tree) return { ok: false, why: `stale: what is staged in ${repo || "the repository"} changed after the approval`, approval: latest };
+    }
+    // The whys are part of what he approved.
+    if (latest.pre !== undefined && latest.pre !== now.pre) {
+      return { ok: false, why: now.pre === undefined ? "stale: precommit.yaml is gone since the approval" : "stale: the whys in precommit.yaml changed after the approval", approval: latest };
     }
   }
   if (kind === "pr") {

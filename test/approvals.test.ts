@@ -66,3 +66,20 @@ test("a rejection holds until a later approval", () => {
   assert.deepEqual([v.ok, v.rejected, v.why], [false, "wrong branch", "rejected: wrong branch"]);
   assert.equal(judge([ok, no, { ...ok, at: "t3" }], "push", heads).ok, true);
 });
+
+test("a commit approval is used up by its commit; the whys are part of it; a reworked no is his turn", () => {
+  const heads = { "": "aaa1111111" }, index = { "": "i1" };
+  const ok = { kind: "commit" as const, at: "t1", heads, commits: [], index, indexKind: "ls-files-sha1" as const, pre: "p1" };
+  assert.equal(judge([ok], "commit", heads, { index, pre: "p1" }).ok, true);
+  // A1: committed past it — a new one waits; not "outdated".
+  const next = judge([ok], "commit", { "": "bbb2222222" }, { index: { "": "i2" } });
+  assert.deepEqual([next.ok, next.approval, /went into a commit/.test(next.why)], [false, undefined, true]);
+  // A3: the whys changed after his Approve.
+  assert.match(judge([ok], "commit", heads, { index, pre: "p2" }).why, /whys in precommit.yaml changed/);
+  // A2/G1: a no stands while nothing changed; reworked once the staging did.
+  const no = { ...ok, at: "t2", rejected: { reason: "split it" } };
+  const v1 = judge([ok, no], "commit", heads, { index, pre: "p1" });
+  assert.deepEqual([v1.rejected, v1.reworked], ["split it", undefined]);
+  const v2 = judge([ok, no], "commit", heads, { index: { "": "i3" }, pre: "p1" });
+  assert.deepEqual([v2.ok, v2.rejected, v2.reworked], [false, "split it", true]);
+});
