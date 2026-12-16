@@ -92,7 +92,9 @@ export type ToHost =
   | { type: "open"; id: string }
   | { type: "list"; path: string; gen: number }
   | { type: "outline"; path: string; gen: number }
-  | { type: "openAt"; path: string; line?: number; end?: number }
+  /** `symbol`: a change's symbol — found in the file as it is now, before the
+   *  lines (which are the commit's, and may have moved). */
+  | { type: "openAt"; path: string; line?: number; end?: number; symbol?: string }
   | { type: "commit"; repo: string; sha: string; gen: number }
   /** `gen`: the drawing he approved from — the host refuses if anything moved since. */
   | { type: "approve"; kind: "commit" | "push" | "pr"; gen: number }

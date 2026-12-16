@@ -439,7 +439,7 @@ export class LensPanel {
         this.post({ type: "outline", gen: m.gen, path: m.path, nodes: r.nodes, via: r.via });
         return;
       }
-      case "openAt": return this.openAt(m.path, m.line, m.end);
+      case "openAt": return this.openAt(m.path, m.line, m.end, typeof m.symbol === "string" ? m.symbol : undefined);
       case "commit": return m.sha === "staged" ? this.sendStaged(m.gen) : this.sendCommit(m.repo, m.sha, m.gen);
       case "approve": return this.approve(m.kind, m.gen);
       case "reject": return this.reject(m.kind, m.gen, m.reason);
@@ -519,8 +519,10 @@ export class LensPanel {
     if (at.problem) void vscode.window.showWarningMessage(`PatchLens: ${at.problem}`);
   }
 
-  /** Open a file from the tree, at a symbol's lines when given. */
-  private async openAt(rel: string, line?: number, end?: number): Promise<void> {
+  /** Open a file from the tree or a change card: at the symbol as the file
+   *  is now when one is named (a pre-commit card has no lines; a commit's
+   *  lines may have moved since), else at the lines given. */
+  private async openAt(rel: string, line?: number, end?: number, symbol?: string): Promise<void> {
     const abs = inside(this.base, rel);
     if (!abs) return;   // the webview only ever sends paths from the tree, which are inside
     let doc: vscode.TextDocument;
@@ -529,6 +531,10 @@ export class LensPanel {
     } catch {
       void vscode.window.showWarningMessage(`PatchLens: ${rel} is gone`);
       return;
+    }
+    if (symbol) {
+      const at = await locate({ id: "", title: "", summary: "", path: rel, symbol, status: "context", links: [], tags: [], tiles: [] } satisfies Tile, this.base);
+      if ("block" in at && at.block) { line = at.block.start; end = at.block.end; }
     }
     const editor = await showOnce(doc, true);
     if (line === undefined) return;

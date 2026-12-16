@@ -1185,7 +1185,7 @@ function changeEl(ch: ViewChange, withCommit: boolean, shared?: string): HTMLEle
     () => { openDrawer(shown ? "" : ch.id); select(ch.id); }, shown ? "on" : ""));
   if (ch.kind !== "removed") {
     bar.appendChild(button("Open in editor ↗", "The file as it is now, at this symbol",
-      () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined })));
+      () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined, symbol: ch.symbol })));
   }
   bar.appendChild(button("Where ⌖", "Show where this change lives in the project tree", () => select(ch.id, true), "quiet"));
   if (ch.sha === "staged") bar.appendChild(commentButton(ch.id));
@@ -1427,7 +1427,7 @@ function renderDrawer(): void {
   const tools = el("span", "drawer-tools");
   if (ch.kind !== "removed") {
     tools.appendChild(button("Open in editor ↗", "The file as it is now, at this symbol",
-      () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined })));
+      () => send({ type: "openAt", path: ch.file, line: ch.lines ? ch.lines.start - 1 : undefined, end: ch.lines ? ch.lines.end - 1 : undefined, symbol: ch.symbol })));
   }
   tools.appendChild(button("Show tile", "Scroll to this change's tile", () => goTo(ch.id), "quiet"));
   tools.appendChild(button("Where ⌖", "Show it in the project tree", () => select(ch.id, true), "quiet"));
