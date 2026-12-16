@@ -21,6 +21,7 @@ import { fileOutline, listDir } from "./tree";
 import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCommit, ViewGroup, ViewLens, ViewTile } from "./messages";
 import { addApproval, INDEX_KIND, judge, readApprovals, textHash } from "./approvals";
 import { addInput, readInputs, replyInput, resolveInput } from "./inputs";
+import { openPr } from "./prstate";
 import { missingWhys, parseNote, readNotes, driftAcross, type CommitNote, type ReadNote } from "./commits";
 import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges } from "./git";
 import { renderUnified } from "./diffhtml";
@@ -266,6 +267,10 @@ export class LensPanel {
       const [first, ...rest] = pr.split("\n");
       stages.pr = { ...state("pr", true), title: first.replace(/^#\s*/, ""), html: md.render(rest.join("\n")), base: "the default branch" };
     } catch { /* no PR text yet */ }
+    // Already open on the remote: its own state, whatever moved since the
+    // approval that opened it (idea 39).
+    const opened = await openPr(dir, repos[0]?.dir ?? "", repos.length ? target.branch : "");
+    if (opened) stages.pr = { ...(stages.pr ?? { why: "", title: "", html: "", base: "" }), state: "none", opened };
     return stages;
   }
 

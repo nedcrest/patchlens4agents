@@ -90,7 +90,12 @@ body="$(mktemp)"
 title="$(head -1 <lens>/pr.md | sed 's/^# *//')"
 tail -n +2 <lens>/pr.md > "$body"
 gh pr create --draft --title "$title" --body-file "$body"
+patchlens pr-opened <the URL gh printed>
 ```
+
+`pr-opened` records it in the lens: the tab's PR card turns teal, "PR #N ·
+open", and later commits no longer read as an outdated PR approval. Where
+`gh` is installed the tab also asks GitHub itself (open, draft, merged).
 
 Never `gh pr ready`, never merge. No remote or no GitHub: print the command
 instead of running it, and say so.

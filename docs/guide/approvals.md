@@ -55,6 +55,12 @@ never marks it ready or merges it — that stays yours. Comment on the text, or
 on words you select in it ([Comment for the agent](comments.md)); **Reject
 PR…** says no with a reason, as for a commit.
 
+Once the pull request is open on the remote, its card turns teal — **PR #N ·
+open** (or draft, merged, closed) — and links to it. The approval was for
+opening it; commits pushed to its branch afterwards go into it, so they no
+longer show it as outdated. PatchLens learns this from GitHub's `gh` when it
+is installed, or from the agent, which records the PR it opened.
+
 The text follows your repository's pull request template when it has one
 (`.github/pull_request_template.md`). Otherwise the agent uses yours — point
 `git config patchlens.prTemplate` at a file, globally or in one repository —

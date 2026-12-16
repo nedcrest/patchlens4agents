@@ -277,6 +277,11 @@ details.group > summary .chip.link { margin-left: auto; }
 .approval.a-stale { border-left-color: hsl(40 75% 55%); }
 .approval.a-approved { border-left-color: hsl(140 50% 45%); }
 .approval.a-rejected { border-left-color: hsl(0 65% 55%); }
+.approval.a-opened { border-left-color: hsl(175 60% 45%); }
+.strip-btn.s-opened { border-color: hsl(175 60% 45%); background: hsl(175 60% 35% / .25); font-weight: 600; }
+.strip-btn.s-pr-merged { border-color: hsl(270 50% 60%); background: hsl(270 50% 45% / .25); }
+.strip-btn.s-pr-closed { opacity: .7; }
+.pr-link { display: inline-block; margin: 4px 0 2px; }
 .strip-btn.s-rejected { border-color: hsl(0 65% 55%); background: hsl(0 65% 40% / .25); font-weight: 600; }
 .reject { margin-top: 8px; }
 .btn.reject-on { background: hsl(0 60% 42%); border-color: hsl(0 60% 42%); }

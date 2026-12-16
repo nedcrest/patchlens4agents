@@ -30,7 +30,8 @@ import { validLang } from "./lang";
 import { hisTurns, readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { flowLayout } from "./flow";
-import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, localOnly, reposOf, stagedChanges, taskOfBranch } from "./git";
+import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges, taskOfBranch } from "./git";
+import { openPr, recordPr } from "./prstate";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
 
@@ -62,6 +63,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens inputs reply <id> "…"          answer a comment; it stays open for him to reply (his reply wakes wait)
   patchlens inputs seen|done <id> [--reply "…"]   mark one read, or settled, with the answer he will read under it
   patchlens pr-draft [--force]             write lens/pr.md from the lens and the notes: the PR text he will approve
+  patchlens pr-opened <url>                record that you opened the PR: the tab shows it as open on the remote,
+                                           not as an outdated approval (gh, when installed, is asked too)
   patchlens approved commit | push | pr    whether he approved, in the lens, exactly what is there now (exit 0):
                                            the staged changes / the HEADs / the PR text; any change makes it stale.
                                            There is no 'approve' command: only he approves, in the tab
@@ -91,6 +94,7 @@ async function main(argv: string[]): Promise<number> {
     case "precommit": return precommit(args);
     case "approved": return approved(args);
     case "pr-draft": return prDraft(args);
+    case "pr-opened": return prOpened(args);
     case "inputs": return inputsCmd(args);
     case "wait": return waitCmd(args);
     case "hooks": return hooksCmd(args);
@@ -510,6 +514,17 @@ function brokenPrecommit(file: string, why: string): string {
 }
 
 
+/** `patchlens pr-opened <url>`: the agent's record that the PR is open (idea 39). */
+async function prOpened(args: Args): Promise<number> {
+  const url = args._[1];
+  if (!url || !/^https?:\/\//.test(url)) { console.error("usage: patchlens pr-opened <the PR's web address>"); return 2; }
+  const dir = await lensDirFor(args);
+  if (!dir) { console.error(NO_LENS); return 2; }
+  await recordPr(dir, url);
+  console.log(`recorded: ${url} — the tab shows the PR as open`);
+  return 0;
+}
+
 /**
  * `patchlens pr-draft`: lens/pr.md from what the lens already knows — the
  * task and title, the extract, the changes under the analysis tiles they
@@ -636,6 +651,16 @@ async function approved(args: Args): Promise<number> {
   if (kind === "push" && await localOnly(await reposOf(loaded.base, loaded.lens.repos))) {
     console.log(`${red("✗")} push: ${LOCAL_ONLY}`);
     return 1;
+  }
+  // An open PR is past its approval: nothing to open, one message (idea 39).
+  if (kind === "pr") {
+    const repos = await reposOf(loaded.base, loaded.lens.repos);
+    const o = await openPr(dir, repos[0]?.dir ?? "", repos.length ? (await pushTarget(repos[0].dir)).branch : "");
+    if (o) {
+      console.log(`${red("✗")} pr: already ${o.state === "open" ? "open" : o.state} — ${o.url}`);
+      console.log(dim("  nothing to open: commits pushed to its branch go into it; never open a second one"));
+      return 1;
+    }
   }
   const v = await stageVerdict(dir, loaded.base, loaded.lens.repos, kind);
   console.log(`${v.ok ? green("✓") : red("✗")} ${kind}: ${v.why}`);

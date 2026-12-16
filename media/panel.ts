@@ -662,7 +662,13 @@ function stripEl(): HTMLElement {
       stage(a.icon, `Before push · ${pending.length}${a.say ? " · " + a.say : ""}`, "Everything not pushed yet, and the push approval", "prepush", a.cls);
     }
   }
-  if (st?.pr) {
+  if (st?.pr?.opened) {
+    // On the remote: not an approval any more, the PR itself (idea 39).
+    arrow();
+    const o = st.pr.opened;
+    const what = o.state === "merged" ? "merged" : o.state === "closed" ? "closed" : o.draft ? "open · draft" : "open";
+    stage("◆", `PR${o.number ? " #" + o.number : ""} · ${what}`, `The pull request is on the remote — ${o.url}`, "pr", `s-opened s-pr-${o.state}`);
+  } else if (st?.pr) {
     arrow();
     const a = approval(st.pr.state);
     stage(a.icon, `PR · draft${a.say ? " · " + a.say : ""}`, "The PR text the agent drafted, and its approval", "pr", a.cls);
@@ -757,13 +763,32 @@ function rejectEl(kind: "commit" | "pr"): HTMLElement {
 function renderPr(main: HTMLElement): void {
   const pr = lens?.stages.pr;
   if (!pr) { state.view = "analysis"; save(); renderMain(); return; }
+  if (pr.opened) {
+    // Opened: say where it is; nothing left to approve here (idea 39).
+    const o = pr.opened;
+    const box = el("section", `approval a-opened`);
+    const head = el("div", "approval-head");
+    head.appendChild(el("b", undefined, `Pull request${o.number ? " #" + o.number : ""}`));
+    head.appendChild(el("span", "approval-state",
+      o.state === "merged" ? "Merged." : o.state === "closed" ? "Closed without merging." : `Open on the remote${o.draft ? ", as a draft" : ""}. Commits pushed to its branch go into it.`));
+    box.appendChild(head);
+    const a = el("a", "pr-link", o.url);
+    a.href = o.url;
+    box.appendChild(a);
+    if (o.via === "lens") box.appendChild(el("div", "label", "as the agent recorded it (lens/pr.json)"));
+    main.appendChild(box);
+    if (!pr.title && !pr.html) return;
+  }
   const what = el("div", "approval-what");
   what.appendChild(el("div", "label", `Title · base: ${pr.base} · opened as a draft`));
   what.appendChild(el("h2", "commit-subject", pr.title));
   const body = htmlEl("div", "md pr-body", pr.html);
   what.appendChild(body);
   selectionComments(body);
-  main.appendChild(approvalEl("pr", pr, what));
+  if (pr.opened) {
+    what.insertBefore(el("div", "label", "The text it was opened with (lens/pr.md)"), what.firstChild);
+    main.appendChild(what);
+  } else main.appendChild(approvalEl("pr", pr, what));
   // His comments on the PR text: on all of it, or on words he selected.
   const talk = el("section", "pr-comments");
   const bar = el("div", "bar");
