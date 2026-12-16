@@ -211,9 +211,12 @@ you act**. Details and edge cases: `references/timeline.md`.
    calls, reads or imports another change of the same set — the tab's
    "Logical · arrows" layout draws those). A rerun keeps your whys and uses;
    one that fits no staged change lands under `unmatched:` — move it or delete it.
-   Edit the file directly — that is the way. Quote a why that holds `: ` or
-   ` #`, then rerun `precommit`: it refuses a file that does not parse
-   rather than overwrite it, and the tab shows no whys until it parses.
+   Write them with the CLI — it quotes right, so the file always parses:
+   `patchlens why <path#symbol> "…" [--tile <id>]`, `patchlens why --commit
+   "…"`, `patchlens uses <path#symbol> <what it uses> [--label reads]`.
+   Editing the file by hand works too; then quote a why that holds `: ` or
+   ` #`, and rerun `precommit`: it refuses a file that does not read back
+   whole rather than overwrite it.
    **Stop: he reviews and approves the commit — or rejects it, with a
    reason.** Read new comments; restage
    and rerun `precommit` if you change anything — that makes his approval

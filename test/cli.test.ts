@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { buildSync } from "esbuild";
 import { indexOf } from "../src/git";
+import { parseNote } from "../src/commits";
 
 const root = path.resolve(__dirname, "..");
 const cli = path.join(mkdtempSync(path.join(tmpdir(), "patchlens-cli-")), "patchlens.js");
@@ -582,4 +583,34 @@ test("status: where the task stands and the one next command (idea 40)", () => {
   const s4 = st();
   assert.equal(s4.next.run, "patchlens inputs");
   assert.deepEqual(s4.comments_owed.map((x: { id: string }) => x.id), ["c9"]);
+});
+
+test("why and uses write precommit.yaml through the CLI, quoted right (idea 40)", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-why-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "m.py"), "def a():\n    return 1\n\ndef b():\n    return 2\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const lensDir = path.join(base, ".analysis/T-7-x/lens");
+  mkdirSync(lensDir, { recursive: true });
+  writeFileSync(path.join(lensDir, "analysis.yaml"), head + "      - { id: ta, title: a, summary: s, path: m.py, symbol: a }\n");
+  writeFileSync(path.join(base, "m.py"), "def a():\n    return 10\n\ndef b():\n    return a() * 2\n");
+  g("add", "m.py");
+  const run7 = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", ".analysis/T-7-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.equal(run7("precommit").status, 0);
+  // The why that broke an agent's hand-written file: a ': ' inside it.
+  const w = run7("why", "m.py#a", "Tests — unique (a, b): after the fan-out", "--tile", "ta");
+  assert.equal(w.status, 0, w.stderr);
+  assert.equal(run7("why", "m.py#b", "Doubles a").status, 0);
+  assert.equal(run7("why", "--commit", "Bigger numbers: ten").status, 0);
+  assert.equal(run7("uses", "m.py#b", "a", "--label", "calls").status, 0);
+  const bad = run7("why", "m.py#zzz", "x");
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /no staged change 'm.py#zzz'.*\n.*m.py#a, m.py#b/);
+  // It parses, and a rerun keeps everything.
+  assert.equal(run7("precommit").status, 0);
+  const note = parseNote(readFileSync(path.join(lensDir, "precommit.yaml"), "utf8")).note!;
+  assert.equal(note.why, "Bigger numbers: ten");
+  assert.deepEqual(note.changes.map((c) => [c.symbol, c.why, c.tile ?? null]), [["a", "Tests — unique (a, b): after the fan-out", "ta"], ["b", "Doubles a", null]]);
+  assert.deepEqual(note.changes[1].uses, [{ to: "a", label: "calls" }]);
 });

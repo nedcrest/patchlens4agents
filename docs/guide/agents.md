@@ -91,6 +91,7 @@ reasons. They never block anything.
 | `where <TASK-ID> [slug]` / `init <TASK-ID> <slug> [--lang …]` | Finds a task's lens folder, or makes one (in your language, with `--lang` or `git config patchlens.lang`). |
 | `place [repo \| beside]` | Where a new `.analysis` goes when there is none ([Install](install.md#where-lenses-live)). |
 | `precommit` | Describes what is staged, per function, for the agent's reasons. |
+| `why <path#symbol> "…"`, `why --commit "…"`, `uses <a> <b>` | Writes one reason or one arrow into the pre-commit, always valid YAML. |
 | `note-commit [rev]` | Writes a commit's note; the pre-commit reasons move into it. |
 | `commits` | The task's commits, and which have their reasons. |
 | `inputs`, `inputs reply <id> "…"`, `inputs seen\|done <id> --reply "…"` | Your comments as conversations, and the agent's answers. |

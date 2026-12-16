@@ -93,7 +93,7 @@ export async function readNotes(lensDir: string): Promise<ReadNote[]> {
  * A change's identity, as a hand-written file may spell it: `path#symbol` in
  * one field, a path from the lens base (`<repo>/…`) or with `./`.
  */
-function changeKey(c: { path: string; symbol?: string }, repo: string): string {
+export function changeKey(c: { path: string; symbol?: string }, repo: string): string {
   let p = c.path.trim();
   let sym = c.symbol?.trim();
   const hash = p.indexOf("#");

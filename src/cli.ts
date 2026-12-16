@@ -28,7 +28,7 @@ import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./len
 import { judge, readApprovals, textHash, type Verdict } from "./approvals";
 import { validLang } from "./lang";
 import { hisTurns, readInputs, updateInput, type Input } from "./inputs";
-import { buildNote, driftAcross, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
+import { buildNote, changeKey, driftAcross, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { flowLayout } from "./flow";
 import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { openPr, recordPr } from "./prstate";
@@ -52,6 +52,9 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
                                            the whys before committing; note-commit carries them into the note
   patchlens status [--json]                where the task stands and the one command to run next: comments owed an
                                            answer, the pre-commit, every approval, notes, the PR (read this first)
+  patchlens why <path[#symbol]> "…" [--tile <id>]   write one why into precommit.yaml, quoted right —
+  patchlens why --commit "…"                  safer than editing the YAML by hand (a ': ' in a why breaks it)
+  patchlens uses <path[#symbol]> <what it uses> [--label reads]   add an arrow of the logical layout
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
@@ -99,6 +102,8 @@ async function main(argv: string[]): Promise<number> {
     case "pr-draft": return prDraft(args);
     case "pr-opened": return prOpened(args);
     case "status": return status(args);
+    case "why": return whyCmd(args);
+    case "uses": return usesCmd(args);
     case "inputs": return inputsCmd(args);
     case "wait": return waitCmd(args);
     case "hooks": return hooksCmd(args);
@@ -117,7 +122,7 @@ interface Args { _: string[]; [k: string]: string | string[] | undefined }
 /** Flags that take a value: the next word is it, whatever it looks like — an
  *  empty string or a reply that starts with "--" is still his text, never
  *  "true" (fourth audit, P1). The rest are switches. `--flag=value` works too. */
-const VALUE_FLAGS = new Set(["lang", "reply", "lens", "root", "title", "agent", "timeout", "for"]);
+const VALUE_FLAGS = new Set(["lang", "reply", "lens", "root", "title", "agent", "timeout", "for", "commit", "tile", "label"]);
 
 function parseArgs(argv: string[]): Args | { error: string } {
   const out: Args = { _: [] };
@@ -681,6 +686,67 @@ async function approved(args: Args): Promise<number> {
   // he approved and something changed — 1 not approved yet (not asked, used
   // up by a commit, reworked since his no), 5 local only.
   return verdictCode(v);
+}
+
+/**
+ * `patchlens why` / `patchlens uses` (idea 40): write into precommit.yaml
+ * through the CLI, so the YAML is always quoted right — hand editing was the
+ * main way whys got lost (an agent's unquoted ": " emptied a whole file). The change is named as
+ * `path#symbol` (or path alone), from the repository or the lens base.
+ */
+async function editPrecommit(args: Args, edit: (note: CommitNote, find: (ref: string) => CommitNote["changes"][number] | undefined) => string | undefined): Promise<number> {
+  const dir = await lensDirFor(args);
+  if (!dir) { console.error(NO_LENS); return 2; }
+  const file = path.join(dir, "precommit.yaml");
+  const read = await readPrecommit(dir);
+  if (read.broken) { console.error(brokenPrecommit(file, read.broken)); return 1; }
+  if (!read.note) { console.error("no precommit.yaml: stage, then patchlens precommit"); return 1; }
+  const note = read.note;
+  const find = (ref: string) => {
+    const want = changeKey({ path: ref }, note.repo);
+    return note.changes.find((c) => changeKey(c, note.repo) === want || (!ref.includes("#") && c.path === ref && !c.symbol));
+  };
+  const problem = edit(note, find);
+  if (problem) {
+    console.error(problem);
+    console.error(dim(`  the changes: ${note.changes.map((c) => `${c.path}${c.symbol ? "#" + c.symbol : ""}`).join(", ")}`));
+    return 1;
+  }
+  await fs.writeFile(file, noteText(note), "utf8");
+  const gaps = missingWhys(note);
+  console.log(gaps.length ? `written; ${gaps.length} why${gaps.length === 1 ? "" : "s"} still missing: ${gaps.join("; ")}` : "written; every why is there — ask him to look at Pre-commit");
+  return 0;
+}
+
+async function whyCmd(args: Args): Promise<number> {
+  if (typeof args.commit === "string") {
+    const text = args.commit.trim();
+    if (!text) { console.error(`usage: patchlens why --commit "…"`); return 2; }
+    return editPrecommit(args, (note) => { note.why = text; return undefined; });
+  }
+  const ref = args._[1];
+  const text = args._.slice(2).join(" ").trim();
+  if (!ref || !text) { console.error(`usage: patchlens why <path[#symbol]> "…" [--tile <id>]   or   patchlens why --commit "…"`); return 2; }
+  return editPrecommit(args, (_note, find) => {
+    const c = find(ref);
+    if (!c) return `no staged change '${ref}' in precommit.yaml`;
+    c.why = text;
+    if (typeof args.tile === "string") c.tile = args.tile || undefined;
+    return undefined;
+  });
+}
+
+async function usesCmd(args: Args): Promise<number> {
+  const [, ref, to] = args._;
+  if (!ref || !to) { console.error(`usage: patchlens uses <path[#symbol]> <what it uses> [--label reads]`); return 2; }
+  return editPrecommit(args, (_note, find) => {
+    const c = find(ref);
+    if (!c) return `no staged change '${ref}' in precommit.yaml`;
+    const label = typeof args.label === "string" && args.label.trim() ? args.label.trim() : undefined;
+    const uses = (c.uses ?? []).filter((u) => u.to !== to);
+    c.uses = [...uses, { to, ...(label ? { label } : {}) }];
+    return undefined;
+  });
 }
 
 /** A verdict as `approved`'s exit code: one table with `wait`'s (idea 40). */
