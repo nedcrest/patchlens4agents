@@ -194,6 +194,10 @@ PatchLens shows him where the task stands — Analysis › commits › Pre-commi
 Before push › PR. Git knows *what* changed; you write *why*; **he approves,
 you act**. Details and edge cases: `references/timeline.md`.
 
+0. **Not sure where the task stands?** `patchlens status` — the pre-commit,
+   every approval (with the codes below), comments owed an answer, notes, the
+   PR, and the one command to run next (`--json` for the same as data). It
+   only reads; it never acts for you.
 1. **Before every step**: `patchlens inputs` — his comments, each a
    conversation (his messages ↪, your answers ↳). Act on them, then answer *in
    the language he wrote in*: `patchlens inputs reply <id> "…"` — an answer or

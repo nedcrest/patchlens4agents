@@ -86,6 +86,7 @@ reasons. They never block anything.
 
 | Command | What it does |
 |---|---|
+| `status [--json]` | Where the task stands, and the one command to run next. |
 | `check [lens]` | Checks a lens and resolves every tile. |
 | `where <TASK-ID> [slug]` / `init <TASK-ID> <slug> [--lang …]` | Finds a task's lens folder, or makes one (in your language, with `--lang` or `git config patchlens.lang`). |
 | `place [repo \| beside]` | Where a new `.analysis` goes when there is none ([Install](install.md#where-lenses-live)). |

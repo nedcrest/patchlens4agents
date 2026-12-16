@@ -28,7 +28,7 @@ import { isLensFile, parseLens, readLensText, type Lens, type Tile } from "./len
 import { judge, readApprovals, textHash, type Verdict } from "./approvals";
 import { validLang } from "./lang";
 import { hisTurns, readInputs, updateInput, type Input } from "./inputs";
-import { buildNote, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
+import { buildNote, driftAcross, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { flowLayout } from "./flow";
 import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges, taskOfBranch } from "./git";
 import { openPr, recordPr } from "./prstate";
@@ -50,6 +50,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
 
   patchlens precommit                      write lens/precommit.yaml from what is staged (per symbol); you write
                                            the whys before committing; note-commit carries them into the note
+  patchlens status [--json]                where the task stands and the one command to run next: comments owed an
+                                           answer, the pre-commit, every approval, notes, the PR (read this first)
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
                                            the changes per symbol, you write the whys; rerun keeps them
@@ -96,6 +98,7 @@ async function main(argv: string[]): Promise<number> {
     case "approved": return approved(args);
     case "pr-draft": return prDraft(args);
     case "pr-opened": return prOpened(args);
+    case "status": return status(args);
     case "inputs": return inputsCmd(args);
     case "wait": return waitCmd(args);
     case "hooks": return hooksCmd(args);
@@ -677,7 +680,98 @@ async function approved(args: Args): Promise<number> {
   // One table with wait's (idea 40): 0 approved, 6 his no stands, 7 stale —
   // he approved and something changed — 1 not approved yet (not asked, used
   // up by a commit, reworked since his no), 5 local only.
+  return verdictCode(v);
+}
+
+/** A verdict as `approved`'s exit code: one table with `wait`'s (idea 40). */
+function verdictCode(v: Verdict): number {
   return v.ok ? 0 : v.rejected !== undefined && !v.reworked ? 6 : v.stale ? 7 : 1;
+}
+
+/**
+ * `patchlens status [--json]`: where the task stands, in one call, and the one
+ * command to run next (idea 40) — instead of inputs + approved + commits run
+ * by hand, often incompletely. Reads only; never acts.
+ */
+async function status(args: Args): Promise<number> {
+  const dir = await lensDirFor(args);
+  const loaded = dir && await loadLensIn(dir);
+  if (!dir || !loaded) { console.error(NO_LENS); return 2; }
+  const { base, lens } = loaded;
+  const repos = await reposOf(base, lens.repos);
+  const notes = await readNotes(dir);
+  const noted = (sha: string) => notes.find((n) => n.note && (sha.startsWith(n.note.commit) || n.note.commit.startsWith(sha)));
+  const repoRows = await Promise.all(repos.map(async (r) => {
+    const list = await lensCommits(r.dir, lens.task, lens.since.get(r.name), lens.until.get(r.name));
+    const stagedNow = await stagedChanges(r.dir);
+    return {
+      name: r.name, branch: (await currentBranch(r.dir)) ?? "HEAD",
+      staged: stagedNow.length,
+      unpushed: list.filter((c) => !c.pushed).map((c) => c.short),
+      unnoted: list.filter((c) => { const n = noted(c.sha); return !n?.note || missingWhys(n.note).length > 0; }).map((c) => c.short),
+      staged_changes: stagedNow,
+    };
+  }));
+  // The pre-commit: is there one, does it read, does it match what is staged, are the whys written.
+  const read = await readPrecommit(dir);
+  const pre = read.broken ? { state: "broken" as const, problem: read.broken }
+    : read.note ? {
+      state: "ok" as const, repo: read.note.repo, changes: read.note.changes.length, missing: missingWhys(read.note).length,
+      drift: driftAcross(repoRows.map((r) => ({ name: r.name, staged: r.staged_changes })), read.note) || undefined,
+    }
+    : { state: "none" as const };
+  const local = await localOnly(repos);
+  const verdict = async (k: Stage) => { const v = await stageVerdict(dir, base, lens.repos, k); return { code: verdictCode(v), why: v.why }; };
+  const commit = await verdict("commit");
+  const push = local ? { code: 5, why: LOCAL_ONLY } : await verdict("push");
+  const opened = await openPr(dir, repos[0]?.dir ?? "", repoRows[0]?.branch ?? "");
+  const prText = existsSync(path.join(dir, "pr.md"));
+  const pr = opened ? { code: 1, why: `already ${opened.state}: ${opened.url}`, opened }
+    : !prText ? { code: 1, why: "no PR text yet (patchlens pr-draft writes lens/pr.md)" }
+    : await verdict("pr");
+  const owed = (await readInputs(dir)).filter((x) => x.status === "open")
+    .map((x) => ({ id: x.id, where: x.where, last: [...x.thread].reverse().find((m) => m.by === "you")?.text ?? x.text }));
+  const staged = repoRows.reduce((n, r) => n + r.staged, 0);
+  const unpushed = repoRows.flatMap((r) => r.unpushed);
+  const unnoted = repoRows.flatMap((r) => r.unnoted);
+
+  // The next step — the first that applies, in the order the skill works.
+  const next = ((): { run: string; why: string } => {
+    if (owed.length) return { run: "patchlens inputs", why: `${owed.length} comment${owed.length === 1 ? "" : "s"} from him owed an answer — read, act or answer (inputs reply <id> "…"), before anything else` };
+    if (pre.state === "broken") return { run: `edit ${path.join(dir, "precommit.yaml")}`, why: `precommit.yaml does not read cleanly (${pre.problem}) — fix it, then patchlens precommit` };
+    if (commit.code === 6) return { run: "rework, restage, patchlens precommit", why: `he rejected the commit: ${commit.why.replace(/^rejected: /, "")}` };
+    if (staged && (pre.state === "none" || (pre.state === "ok" && pre.drift))) return { run: "patchlens precommit", why: pre.state === "none" ? "changes are staged and not described" : `what is staged is not what precommit.yaml describes (${pre.state === "ok" ? pre.drift : ""})` };
+    if (pre.state === "ok" && staged && pre.missing) return { run: `write the whys in ${path.join(dir, "precommit.yaml")}`, why: `${pre.missing} why${pre.missing === 1 ? "" : "s"} missing` };
+    if (pre.state === "ok" && staged) return commit.code === 0
+      ? { run: "git commit -m \"…\"   then patchlens note-commit", why: "he approved exactly what is staged" }
+      : { run: "patchlens wait --for commit   (in the background)", why: `ask him to look at Pre-commit — ${commit.why}` };
+    if (unnoted.length) return { run: `patchlens note-commit ${unnoted[unnoted.length - 1]}`, why: `${unnoted.length} commit${unnoted.length === 1 ? "" : "s"} without a note or with whys missing: ${unnoted.join(", ")}` };
+    if (unpushed.length && push.code !== 5) return push.code === 0
+      ? { run: "git push", why: "he approved the push of exactly these commits" }
+      : { run: "patchlens wait --for push   (in the background)", why: `ask him to look at Before push — ${push.why}` };
+    if (!opened && unpushed.length === 0 && repos.length && prText) return pr.code === 0
+      ? { run: "open the draft PR (references/timeline.md), then patchlens pr-opened <url>", why: "he approved the PR text" }
+      : { run: "patchlens wait --for pr   (in the background)", why: `ask him to look at the PR — ${pr.why}` };
+    return { run: "", why: "nothing waits — the next step is the task's own work" };
+  })();
+
+  const out = {
+    lens: dir, task: lens.task ?? "", lang: lens.lang ?? "en",
+    repos: repoRows.map(({ staged_changes: _s, ...r }) => r),
+    precommit: pre, commit, push, pr: { ...pr, text: prText },
+    comments_owed: owed, next,
+  };
+  if (args.json === "true") { console.log(JSON.stringify(out, null, 2)); return 0; }
+  console.log(`${lens.task ?? path.basename(path.dirname(dir))} · ${dir}`);
+  for (const r of out.repos) console.log(dim(`  ${r.name || "(base)"} · ${r.branch} · ${r.staged} staged · ${r.unpushed.length} not pushed${r.unnoted.length ? ` · ${r.unnoted.length} without whys` : ""}`));
+  const mark = (c: number) => (c === 0 ? green("✓") : c === 6 ? red("✗") : c === 7 ? yellow("↻") : dim("·"));
+  console.log(`  pre-commit: ${pre.state === "none" ? "none" : pre.state === "broken" ? red("broken — " + pre.problem) : `${pre.changes} changes, ${pre.missing} why${pre.missing === 1 ? "" : "s"} missing${pre.drift ? yellow(" · drift: " + pre.drift) : ""}`}`);
+  console.log(`  ${mark(commit.code)} commit (${commit.code}): ${commit.why}`);
+  console.log(`  ${mark(push.code)} push (${push.code}): ${push.why}`);
+  console.log(`  ${mark(pr.code)} pr (${pr.code}): ${pr.why}`);
+  if (owed.length) for (const x of owed) console.log(yellow(`  ● ${x.id} (${x.where}): ${x.last}`));
+  console.log(`next: ${next.run || "—"}${next.why ? dim("   # " + next.why) : ""}`);
+  return 0;
 }
 
 /** Comments he left since the wait began. */

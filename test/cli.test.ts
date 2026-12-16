@@ -548,3 +548,38 @@ test("pr-draft: whys in another language → a reminder that the PR text is Engl
     assert.equal(/write this PR text in English/.test(r.stdout), lang !== "", t);
   }
 });
+
+test("status: where the task stands and the one next command (idea 40)", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-status-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const lensDir = path.join(base, ".analysis/T-6-x/lens");
+  mkdirSync(lensDir, { recursive: true });
+  writeFileSync(path.join(lensDir, "analysis.yaml"), head + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  const st = () => {
+    const r = spawnSync(process.execPath, [cli, "status", "--json", "--lens", ".analysis/T-6-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const cliIn = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", ".analysis/T-6-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  // Staged and not described: precommit.
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n");
+  g("add", "x.py");
+  assert.equal(st().next.run, "patchlens precommit");
+  // Described, a why missing: write it.
+  cliIn("precommit");
+  assert.match(st().next.run, /^write the whys/);
+  const preFile = path.join(lensDir, "precommit.yaml");
+  writeFileSync(preFile, readFileSync(preFile, "utf8").replace(/^why: ""$/m, "why: Two.").replace(/^(\s+)why: ""$/m, "$1why: Returns two."));
+  // Ready: ask him, and wait.
+  const s3 = st();
+  assert.equal(s3.commit.code, 1);
+  assert.match(s3.next.run, /^patchlens wait --for commit/);
+  // A comment from him comes first, whatever else waits.
+  appendFileSync(path.join(lensDir, "inputs.jsonl"), JSON.stringify({ id: "c9", at: "t", phase: "precommit", target: "commit:staged", where: "the whole commit", text: "why two?", status: "open" }) + "\n");
+  const s4 = st();
+  assert.equal(s4.next.run, "patchlens inputs");
+  assert.deepEqual(s4.comments_owed.map((x: { id: string }) => x.id), ["c9"]);
+});
