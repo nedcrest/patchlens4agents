@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { buildSync } from "esbuild";
@@ -615,6 +615,10 @@ test("why and uses write precommit.yaml through the CLI, quoted right (idea 40)"
   const dashed = spawnSync(process.execPath, [cli, "why", "--lens", ".analysis/T-7-x", "m.py#b", "--", "--twice: doubles a"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
   assert.equal(dashed.status, 0, dashed.stderr);                            // after "--", a why may start with "--"
   assert.match(readFileSync(path.join(lensDir, "precommit.yaml"), "utf8"), /why: "--twice: doubles a"/);
+  // A value flag before the bare "--" takes the word after it (fifth audit, F1).
+  const c1 = spawnSync(process.execPath, [cli, "why", "--lens", ".analysis/T-7-x", "--commit", "--", "--json is new"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  assert.equal(c1.status, 0, c1.stderr);
+  assert.match(readFileSync(path.join(lensDir, "precommit.yaml"), "utf8"), /^why: --json is new$/m);
   assert.equal(run7("why", "m.py#b", "Doubles a").status, 0);
   assert.equal(run7("why", "--commit", "Bigger numbers: ten").status, 0);
   assert.equal(run7("uses", "m.py#b", "a", "--label", "calls").status, 0);
@@ -627,4 +631,32 @@ test("why and uses write precommit.yaml through the CLI, quoted right (idea 40)"
   assert.equal(note.why, "Bigger numbers: ten");
   assert.deepEqual(note.changes.map((c) => [c.symbol, c.why, c.tile ?? null]), [["a", "Tests — unique (a, b): after the fan-out", "ta"], ["b", "Doubles a", null]]);
   assert.deepEqual(note.changes[1].uses, [{ to: "a", label: "calls" }]);
+});
+
+test("status after a push without -u, and the PR text before the push (fifth audit, F2, F3)", () => {
+  const remote = mkdtempSync(path.join(tmpdir(), "patchlens-remote-"));
+  spawnSync("git", ["init", "-q", "--bare", remote]);
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-f2-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", base, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  g("remote", "add", "origin", remote); g("push", "-q", "origin", "main");
+  g("checkout", "-q", "-b", "SHOP-8-work");
+  const lensDir = path.join(base, ".analysis/T-8-x/lens");
+  mkdirSync(lensDir, { recursive: true });
+  writeFileSync(path.join(lensDir, "analysis.yaml"), head.replace("title: t", "task: SHOP-8\ntitle: t") + "      - { title: f, summary: s, path: x.py, symbol: f }\n");
+  writeFileSync(path.join(base, "x.py"), "def f():\n    return 2\n");
+  g("add", "x.py"); g("commit", "-qm", "Two");
+  const st = () => JSON.parse(spawnSync(process.execPath, [cli, "status", "--json", "--lens", ".analysis/T-8-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" }).stdout);
+  spawnSync(process.execPath, [cli, "note-commit", "--lens", ".analysis/T-8-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
+  const note = readdirSync(path.join(lensDir, "commits"))[0];
+  writeFileSync(path.join(lensDir, "commits", note), readFileSync(path.join(lensDir, "commits", note), "utf8").replace(/why: ""/g, "why: Two."));
+  // A task branch, unpushed, no PR text: write it first (F3).
+  assert.equal(st().next.run, "patchlens pr-draft");
+  writeFileSync(path.join(lensDir, "pr.md"), "# SHOP-8: two\n\nBody.\n");
+  assert.match(st().next.run, /^patchlens wait --for push/);
+  // Pushed without -u: nothing is left to push (F2).
+  g("push", "-q", "origin", "HEAD");
+  assert.deepEqual(st().repos[0].unpushed, []);
 });

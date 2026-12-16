@@ -58,13 +58,28 @@ export async function defaultBase(repo: string): Promise<string | undefined> {
 }
 
 /**
+ * The branch's copy on a remote when no upstream is set — `git push origin
+ * HEAD` without `-u` leaves none, and every commit then read as unpushed
+ * forever (fifth audit, F2). origin first, then any remote that has it.
+ */
+export async function remoteCopy(repo: string): Promise<string | undefined> {
+  const branch = await currentBranch(repo);
+  if (!branch) return undefined;
+  const remotes = ((await gitOk(repo, ["remote"])) ?? "").split("\n").filter(Boolean).sort((a, b) => (a === "origin" ? -1 : b === "origin" ? 1 : 0));
+  for (const r of remotes) {
+    if (await gitOk(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/${r}/${branch}`])) return `${r}/${branch}`;
+  }
+  return undefined;
+}
+
+/**
  * The task's commits in one repository, oldest first. From `since` (exclusive)
  * when given, to `until` (inclusive) when given, else to HEAD; otherwise the commits on this branch that its upstream does not
  * have; with no upstream, those not on the default branch. `pushed` says
  * whether the upstream already has it.
  */
 export async function taskCommits(repo: string, since?: string, until?: string): Promise<CommitInfo[]> {
-  const upstream = (await gitOk(repo, ["rev-parse", "--abbrev-ref", "@{u}"]))?.trim();
+  const upstream = (await gitOk(repo, ["rev-parse", "--abbrev-ref", "@{u}"]))?.trim() || await remoteCopy(repo);
   let from = since;
   if (!from) {
     // Where this branch left the default branch — not its upstream: once a
@@ -314,6 +329,9 @@ export async function pushTarget(repo: string): Promise<{ branch: string; upstre
   const branch = (await currentBranch(repo)) ?? "HEAD";
   const up = (await gitOk(repo, ["rev-parse", "--abbrev-ref", "@{u}"]))?.trim();
   if (up) return { branch, upstream: up };
+  // Pushed once without -u: it is there, only not tracked (fifth audit, F2).
+  const copy = await remoteCopy(repo);
+  if (copy) return { branch, upstream: `${copy} (no upstream set)` };
   // No upstream yet: name the remote it would go to — or say there is none,
   // rather than invent "origin".
   const remotes = ((await gitOk(repo, ["remote"])) ?? "").split("\n").filter(Boolean);

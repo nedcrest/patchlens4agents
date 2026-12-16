@@ -23,16 +23,18 @@ export interface OpenPr {
 
 const FILE = "pr.json";
 
-/** The agent's record that it opened the PR. */
-export async function recordPr(lensDir: string, url: string): Promise<void> {
+/** The agent's record that it opened the PR — from which branch: a PR of an
+ *  earlier branch of the task must not stand for a new one (fifth audit, F4). */
+export async function recordPr(lensDir: string, url: string, branch = ""): Promise<void> {
   const number = Number(/\/pull\/(\d+)/.exec(url)?.[1]) || undefined;
-  await fs.writeFile(path.join(lensDir, FILE), JSON.stringify({ url, ...(number ? { number } : {}), at: new Date().toISOString() }) + "\n", "utf8");
+  await fs.writeFile(path.join(lensDir, FILE), JSON.stringify({ url, ...(number ? { number } : {}), ...(branch ? { branch } : {}), at: new Date().toISOString() }) + "\n", "utf8");
 }
 
-async function recorded(lensDir: string): Promise<OpenPr | undefined> {
+async function recorded(lensDir: string, branch: string): Promise<OpenPr | undefined> {
   try {
-    const x = JSON.parse(await fs.readFile(path.join(lensDir, FILE), "utf8")) as { url?: unknown; number?: unknown };
+    const x = JSON.parse(await fs.readFile(path.join(lensDir, FILE), "utf8")) as { url?: unknown; number?: unknown; branch?: unknown };
     if (typeof x.url !== "string" || !x.url) return undefined;
+    if (typeof x.branch === "string" && x.branch && branch && x.branch !== branch) return undefined;
     return { url: x.url, number: typeof x.number === "number" ? x.number : undefined, state: "open", via: "lens" };
   } catch { return undefined; }
 }
@@ -60,7 +62,7 @@ export async function openPr(lensDir: string, repoDir: string, branch: string, r
     }
     if (v) return v;
   }
-  return recorded(lensDir);
+  return recorded(lensDir, branch);
 }
 
 export function parseGh(out: string | undefined): OpenPr | undefined {

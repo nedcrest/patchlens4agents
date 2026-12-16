@@ -54,7 +54,7 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
                                            answer, the pre-commit, every approval, notes, the PR (read this first)
   patchlens why <path[#symbol]> "…" [--tile <id>]   write one why into precommit.yaml, quoted right —
   patchlens why --commit "…"                  safer than editing the YAML by hand (a ': ' in a why breaks it);
-                                           a why that starts with "--" goes after a bare --
+                                           a why that starts with "--" goes after a bare --, flags before it
   patchlens uses <path[#symbol]> <what it uses> [--label reads]   add an arrow of the logical layout
   patchlens commits                        the task's commits and which have a note (✓), miss whys (⚠) or none (✗)
   patchlens note-commit [rev]              write lens/commits/<sha>.yaml for a commit (default HEAD): git fills
@@ -137,6 +137,14 @@ function parseArgs(argv: string[]): Args | { error: string } {
     const name = eq > 0 ? a.slice(2, eq) : a.slice(2);
     if (eq > 0) out[name] = a.slice(eq + 1);
     else if (VALUE_FLAGS.has(name)) {
+      // `--commit -- "--json is new"`: the value is the word after the bare
+      // "--", never "--" itself (fifth audit, F1).
+      if (argv[i + 1] === "--") {
+        if (i + 2 >= argv.length) return { error: `--${name} needs a value: --${name} "…"` };
+        out[name] = argv[i + 2];
+        i += 2;
+        continue;
+      }
       if (i + 1 >= argv.length) return { error: `--${name} needs a value: --${name} "…"` };
       out[name] = argv[++i];
     } else out[name] = "true";
@@ -533,7 +541,8 @@ async function prOpened(args: Args): Promise<number> {
   if (!url || !/^https?:\/\//.test(url)) { console.error("usage: patchlens pr-opened <the PR's web address>"); return 2; }
   const dir = await lensDirFor(args);
   if (!dir) { console.error(NO_LENS); return 2; }
-  await recordPr(dir, url);
+  const here = await repoHere();
+  await recordPr(dir, url, here ? (await currentBranch(here)) ?? "" : "");
   console.log(`recorded: ${url} — the tab shows the PR as open`);
   return 0;
 }
@@ -677,7 +686,9 @@ async function approved(args: Args): Promise<number> {
   if (kind === "pr") {
     const repos = await reposOf(loaded.base, loaded.lens.repos);
     const o = await openPr(dir, repos[0]?.dir ?? "", repos.length ? (await pushTarget(repos[0].dir)).branch : "");
-    if (o) {
+    // Only an open one blocks: after a merged or closed PR a new one may be
+    // approved and opened (fifth audit, F4).
+    if (o?.state === "open") {
       return answer(1, { why: `already ${o.state}`, url: o.url, next: "nothing to open — never open a second PR" }, () => {
         console.log(`${red("✗")} pr: already ${o.state === "open" ? "open" : o.state} — ${o.url}`);
         console.log(dim("  nothing to open: commits pushed to its branch go into it; never open a second one"));
@@ -808,7 +819,8 @@ async function status(args: Args): Promise<number> {
   const verdict = async (k: Stage) => { const v = await stageVerdict(dir, base, lens.repos, k); return { code: verdictCode(v), why: v.why }; };
   const commit = await verdict("commit");
   const push = local ? { code: 5, why: LOCAL_ONLY } : await verdict("push");
-  const opened = await openPr(dir, repos[0]?.dir ?? "", repoRows[0]?.branch ?? "");
+  const seenPr = await openPr(dir, repos[0]?.dir ?? "", repoRows[0]?.branch ?? "");
+  const opened = seenPr?.state === "open" ? seenPr : undefined;
   const prText = existsSync(path.join(dir, "pr.md"));
   const pr = opened ? { code: 1, why: `already ${opened.state}: ${opened.url}`, opened }
     : !prText ? { code: 1, why: "no PR text yet (patchlens pr-draft writes lens/pr.md)" }
@@ -816,6 +828,10 @@ async function status(args: Args): Promise<number> {
   const owed = (await readInputs(dir)).filter((x) => x.status === "open")
     .map((x) => ({ id: x.id, where: x.where, last: [...x.thread].reverse().find((m) => m.by === "you")?.text ?? x.text }));
   const staged = repoRows.reduce((n, r) => n + r.staged, 0);
+  // No upstream yet: a plain `git push` fails; set it while pushing (fifth audit, F2).
+  const target = repos[0] ? await pushTarget(repos[0].dir) : undefined;
+  const pushCmd = target && /\((new branch there|no upstream set)\)$/.test(target.upstream)
+    ? `git push -u ${target.upstream.split("/")[0]} ${target.branch}` : "git push";
   const unpushed = repoRows.flatMap((r) => r.unpushed);
   const unnoted = repoRows.flatMap((r) => r.unnoted);
 
@@ -830,8 +846,13 @@ async function status(args: Args): Promise<number> {
       ? { run: "git commit -m \"…\"   then patchlens note-commit", why: "he approved exactly what is staged" }
       : { run: "patchlens wait --for commit   (in the background)", why: `ask him to look at Pre-commit — ${commit.why}` };
     if (unnoted.length) return { run: `patchlens note-commit ${unnoted[unnoted.length - 1]}`, why: `${unnoted.length} commit${unnoted.length === 1 ? "" : "s"} without a note or with whys missing: ${unnoted.join(", ")}` };
+    // The PR text comes before the push: he approves both (skill, step 5) —
+    // from a task branch; work pushed straight to a default branch has no PR
+    // (fifth audit, F3).
+    const onTask = repoRows[0] && !DEFAULT_BRANCHES.includes(repoRows[0].branch);
+    if (onTask && unpushed.length && !opened && !prText) return { run: "patchlens pr-draft", why: "no PR text yet — write it before asking for the push; he approves both" };
     if (unpushed.length && push.code !== 5) return push.code === 0
-      ? { run: "git push", why: "he approved the push of exactly these commits" }
+      ? { run: pushCmd, why: "he approved the push of exactly these commits" }
       : { run: "patchlens wait --for push   (in the background)", why: `ask him to look at Before push — ${push.why}` };
     if (!opened && unpushed.length === 0 && repos.length && prText) return pr.code === 0
       ? { run: "open the draft PR (references/timeline.md), then patchlens pr-opened <url>", why: "he approved the PR text" }

@@ -25,6 +25,8 @@ test("an open PR: from gh for the branch, cached a minute; else the agent's reco
   await openPr(lens, "/r", "feature", gh, 70_000);
   assert.equal(asked, 2);                                          // a minute later, asked again
   assert.equal(await openPr(lens, "/r", "other", gh, 1000), undefined);
-  await recordPr(lens, "https://github.com/o/r/pull/12");
+  await recordPr(lens, "https://github.com/o/r/pull/12", "other");
+  // A record from another branch of the task does not stand for this one (fifth audit, F4).
+  assert.equal(await openPr(lens, "/r", "third", gh, 1000), undefined);
   assert.deepEqual(await openPr(lens, "/r", "other", gh, 1000), { url: "https://github.com/o/r/pull/12", number: 12, state: "open", via: "lens" });
 });
