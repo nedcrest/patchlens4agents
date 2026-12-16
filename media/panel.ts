@@ -719,8 +719,18 @@ function renderPr(main: HTMLElement): void {
   const what = el("div", "approval-what");
   what.appendChild(el("div", "label", `Title · base: ${pr.base} · opened as a draft`));
   what.appendChild(el("h2", "commit-subject", pr.title));
-  what.appendChild(htmlEl("div", "md pr-body", pr.html));
+  const body = htmlEl("div", "md pr-body", pr.html);
+  what.appendChild(body);
+  selectionComments(body);
   main.appendChild(approvalEl("pr", pr, what));
+  // His comments on the PR text: on all of it, or on words he selected.
+  const talk = el("section", "pr-comments");
+  const bar = el("div", "bar");
+  bar.appendChild(commentButton(PR_TARGET, "Comment on the PR", "A remark on the whole PR text — or select words in it to comment on them"));
+  talk.appendChild(el("div", "label", "Comments on the PR text — select words above to comment on them"));
+  talk.appendChild(bar);
+  talk.appendChild(commentsEl(PR_TARGET, "pr", "the PR text"));
+  main.appendChild(talk);
 }
 
 function renderCommitView(main: HTMLElement): void {
@@ -1156,7 +1166,7 @@ function changeEl(ch: ViewChange, withCommit: boolean, shared?: string): HTMLEle
 const drafts = new Map<string, string>();
 let commenting = "";
 
-function commentsEl(target: string, phase: "plan" | "precommit", where: string): HTMLElement {
+function commentsEl(target: string, phase: "plan" | "precommit" | "pr", where: string): HTMLElement {
   const box = el("div", "comments");
   const all = (lens?.inputs ?? []).filter((i) => i.target === target);
   const one = (x: (typeof all)[number]) => threadEl(x);
@@ -1180,8 +1190,12 @@ function commentsEl(target: string, phase: "plan" | "precommit", where: string):
     box.appendChild(d);
   }
   if (commenting === target) {
+    // A comment on a selection carries the words he selected (the PR text).
+    const quote = target === PR_TARGET ? quoting : "";
+    if (quote) box.appendChild(el("blockquote", "c-quote", quote));
     const ta = el("textarea", "c-input");
-    ta.placeholder = "A comment for the agent about this — it reads it before its next step";
+    ta.placeholder = quote ? "A comment on the selected text — the agent reads it before its next step"
+      : "A comment for the agent about this — it reads it before its next step";
     ta.value = drafts.get(target) ?? "";
     ta.addEventListener("input", () => drafts.set(target, ta.value));
     ta.addEventListener("click", (e) => e.stopPropagation());
@@ -1190,15 +1204,67 @@ function commentsEl(target: string, phase: "plan" | "precommit", where: string):
     bar.appendChild(button("Send to the agent", "Adds it to the lens; the agent reads open comments with patchlens inputs", () => {
       const text = (drafts.get(target) ?? "").trim();
       if (!text) return;
-      send({ type: "comment", phase, target, where, text });
+      send({ type: "comment", phase, target, where, text, ...(quote ? { quote } : {}) });
       drafts.delete(target);
       commenting = "";
+      quoting = "";
     }, "on"));
-    bar.appendChild(button("Cancel", "", () => { commenting = ""; renderMain(); }, "quiet"));
+    bar.appendChild(button("Cancel", "", () => { commenting = ""; quoting = ""; renderMain(); }, "quiet"));
     box.appendChild(bar);
     setTimeout(() => ta.focus(), 0);
   }
   return box;
+}
+
+/** The comment target of the PR draft, and the text he selected in it. */
+const PR_TARGET = "pr";
+let quoting = "";
+
+/**
+ * Select words of the PR text — a phrase, a few lines — and an "Add comment"
+ * button appears at the end of the selection, as on GitHub (IDEAS 38). It
+ * opens the comment box under the PR with the selection quoted.
+ */
+let selPop: HTMLButtonElement | undefined;
+
+/** The one "Add comment" button, made once: renders come and go, it stays. */
+function selectionPop(): HTMLButtonElement {
+  if (selPop) return selPop;
+  const pop = el("button", "btn on sel-comment", "Add comment");
+  pop.title = "Comment on the selected text — the agent reads it with the words you selected";
+  pop.style.display = "none";
+  document.body.appendChild(pop);
+  pop.addEventListener("mousedown", (e) => e.preventDefault());     // keep the selection
+  pop.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const text = (window.getSelection()?.toString() ?? "").trim();
+    pop.style.display = "none";
+    if (!text) return;
+    quoting = text;
+    commenting = PR_TARGET;
+    renderMain();
+  });
+  document.addEventListener("mousedown", (e) => { if (e.target !== pop) pop.style.display = "none"; });
+  return (selPop = pop);
+}
+
+function selectionComments(body: HTMLElement): void {
+  const pop = selectionPop();
+  pop.style.display = "none";
+  body.addEventListener("mouseup", () => setTimeout(() => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !body.contains(sel.anchorNode) || !body.contains(sel.focusNode) || !sel.toString().trim()) {
+      pop.style.display = "none";
+      return;
+    }
+    // At the end of the selection: where the mouse let go, as he reads it.
+    const end = sel.getRangeAt(0).cloneRange();
+    end.collapse(false);
+    const r = end.getClientRects()[0] ?? sel.getRangeAt(0).getBoundingClientRect();
+    pop.style.left = `${Math.min(r.right + window.scrollX + 4, window.scrollX + document.documentElement.clientWidth - 120)}px`;
+    pop.style.top = `${r.bottom + window.scrollY + 4}px`;
+    pop.style.display = "";
+  }, 0));
 }
 
 /** A comment and its conversation (IDEAS 38): his messages and the agent's
@@ -1214,8 +1280,9 @@ function threadEl(x: Input): HTMLElement {
     : x.status === "done" ? "the agent marked it done — resolve it, or reply if it is not"
     : x.status === "open" ? (thread.length ? "your reply — the agent has not read it yet" : "open — the agent has not read it")
     : lastBy === "agent" ? "the agent answered — reply if it is not settled, or resolve" : "the agent has read it";
-  c.appendChild(el("span", "c-status", x.resolved ? "✓" : x.status === "done" ? "☑" : x.status === "seen" ? "👁" : "●"));
+  // The quoted words first, then the mark and the comment on one line.
   if (x.quote) c.appendChild(el("blockquote", "c-quote", x.quote));
+  c.appendChild(el("span", "c-status", x.resolved ? "✓" : x.status === "done" ? "☑" : x.status === "seen" ? "👁" : "●"));
   c.appendChild(el("span", "c-text", x.text));
   c.appendChild(el("span", "c-state", words));
   for (const m of thread) c.appendChild(el("div", m.by === "agent" ? "c-reply" : "c-mine", `${m.by === "agent" ? "↳" : "↪ you:"} ${m.text}`));

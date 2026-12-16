@@ -53,3 +53,10 @@ test("the old shape — an update with a reply and no thread — reads as the ag
   const got = (await readInputs(dir))[0];
   assert.deepEqual([got.status, got.reply, got.thread], ["done", "A.", [{ by: "agent", text: "A.", at: "t2" }]]);
 });
+
+test("a comment on a selection of the PR text keeps the words selected", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "patchlens-pr-"));
+  await addInput(dir, { phase: "pr", target: "pr", where: "the PR text", quote: "rounds once at the end", text: "Say why once, not per line." });
+  const got = (await readInputs(dir))[0];
+  assert.deepEqual([got.phase, got.quote, got.status, got.thread], ["pr", "rounds once at the end", "open", []]);
+});

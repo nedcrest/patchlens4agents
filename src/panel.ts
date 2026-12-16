@@ -419,7 +419,7 @@ export class LensPanel {
       case "approve": return this.approve(m.kind, m.gen);
       case "comment": {
         if (!m.text.trim()) return;
-        await addInput(this.lensDir, { phase: m.phase, target: m.target, where: m.where, text: m.text.trim() });
+        await addInput(this.lensDir, { phase: m.phase, target: m.target, where: m.where, text: m.text.trim(), ...(m.quote?.trim() ? { quote: m.quote.trim() } : {}) });
         return this.load();
       }
       case "reply": {
