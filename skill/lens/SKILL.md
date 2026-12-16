@@ -236,17 +236,19 @@ command; you are woken when it ends). It blocks, at no cost, until he acts.
 If you cannot run a command in the background, do not wait in the
 foreground — stop and tell him which stage waits.
 
-**What `wait` says, and what he did in the tab** — the first word of its
-output and its exit code always agree:
+**What `wait` and `approved` say** — one table for both; the first word of
+`wait`'s output and its exit code always agree:
 
-| exit | first word | what he did in the lens | you |
-| --- | --- | --- | --- |
-| 0 | `APPROVED` | pressed Approve commit / push / PR | `patchlens approved <stage>` alone; act only on its 0 |
-| 4 | `COMMENT` | wrote a comment, or replied in one | read the thread, answer, start the same `wait` again |
-| 6 | `REJECTED` | pressed Reject, with a reason — or his no still stands and nothing was reworked since | do not act; rework, ask again, start `wait` again |
-| 3 | `TIMEOUT` | nothing yet | tell him which stage waits; stop |
-| 5 | `LOCAL ONLY` | — (no remote: no push stage) | tell him the commits stay local |
-| 2 | (usage / no lens) | — | your command was wrong: fix it, wait again |
+| exit | `wait` says | `approved` means | what he did in the lens | you |
+| --- | --- | --- | --- | --- |
+| 0 | `APPROVED` | approved exactly what is there now | pressed Approve | `approved <stage>` alone; act only on its 0 |
+| 1 | — | not approved yet (not asked, used up by a commit, reworked since his no) | nothing yet on this | ask him; wait |
+| 4 | `COMMENT` | — | wrote a comment, or replied in one | read the thread, answer, start the same `wait` again |
+| 6 | `REJECTED` | his no stands | pressed Reject, with a reason (or it stands and nothing was reworked since) | do not act; rework, ask again, start `wait` again |
+| 7 | — | stale: something changed after his approval | approved an earlier state | ask him to look again; wait |
+| 3 | `TIMEOUT` | — | nothing yet | tell him which stage waits; stop |
+| 5 | `LOCAL ONLY` | no remote: nothing to push | — | tell him the commits stay local |
+| 2 | (usage / no lens) | (usage / no lens) | — | your command was wrong: fix it, run again |
 
 **When `wait` wakes you** — exactly this, in this order:
 
@@ -258,7 +260,8 @@ cat <the output file>      # APPROVED … | COMMENT — NOT AN APPROVAL … | TI
 patchlens inputs                              # open ones? answer or act on them first —
                                               # acting may restage: the check below then says stale
 patchlens approved commit; echo "exit $?"     # (or push / pr)
-#     exit 0 → commit / push / draft PR.  exit 1 → stop: stale or not approved.
+#     exit 0 → commit / push / draft PR.  anything else → stop (1 not yet,
+#     6 rejected, 7 stale — the table above).
 
 # 2b. COMMENT (exit 4) — a new comment, or his reply in a conversation. No
 #     commit, push or PR. Read the whole thread, answer or act, then start the

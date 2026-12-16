@@ -253,7 +253,7 @@ test("approved commit: the CLI judges his approval against the staged tree", asy
   writeFileSync(path.join(base, "x.py"), "def f():\n    return 3\n");
   g("add", "x.py");
   const after = run3("approved", "commit");
-  assert.equal(after.status, 1);                                            // staged something else
+  assert.equal(after.status, 7);                                            // staged something else: stale
   assert.match(after.stdout, /staged .* changed after the approval/);
 });
 
@@ -320,7 +320,7 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   assert.equal(r4.code, 6, r4.out);
   assert.match(r4.out, /^REJECTED commit — he said no: split the tests out/m);
   const ap = spawnSync(process.execPath, [cli, "approved", "commit", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
-  assert.equal(ap.status, 1);
+  assert.equal(ap.status, 6);                                               // the same code as wait
   assert.match(ap.stdout, /✗ commit: rejected: split the tests out/);
   // A no that still stands wakes the next wait at once — the agent may have
   // woken on a comment sent with it (fourth audit, G1).
@@ -333,6 +333,7 @@ test("wait: wakes on his approval, on a new comment, and gives up at the timeout
   assert.equal(r6.code, 3, r6.out);
   const ap2 = spawnSync(process.execPath, [cli, "approved", "commit", "--lens", ".analysis/T-4-x"], { cwd: base, env: { ...process.env, PWD: base }, encoding: "utf8" });
   assert.match(ap2.stdout, /reworked since he rejected it \("split the tests out"\)/);
+  assert.equal(ap2.status, 1);                                              // his turn: not approved yet
 });
 
 
@@ -356,7 +357,7 @@ test("approvals bind real repositories: a symlinked base and .analysis in a subf
   writeFileSync(path.join(real, "x.py"), "def f():\n    return 2\n");
   g("commit", "-qam", "later");
   const r = ask();
-  assert.equal(r.status, 1, r.stdout);                             // stale — not "nothing to compare"
+  assert.equal(r.status, 7, r.stdout);                             // stale (7) — not "nothing to compare"
   assert.match(r.stdout, /moved on after the approval/);
 });
 
@@ -526,7 +527,7 @@ test("a repository with no remote: nothing to push, nothing to wait for", () => 
   writeFileSync(path.join(dir, "lens/analysis.yaml"), head.replace("title: t", `task: SHOP-7\ntitle: t\ngit: [{ since: ${sha} }]`) + "      - { title: a, summary: s }\n");
   const inBase = (...a: string[]) => spawnSync(process.execPath, [cli, ...a, "--lens", dir], { cwd: base, encoding: "utf8" });
   const ok = inBase("approved", "push");
-  assert.equal(ok.status, 1);
+  assert.equal(ok.status, 5);                                          // local only: the same code as wait
   assert.match(ok.stdout, /nothing to push — no repository of this lens has a remote/);
   const w = inBase("wait", "--for", "push", "--timeout", "2s");
   assert.equal(w.status, 5);

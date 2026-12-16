@@ -71,6 +71,8 @@ export interface Verdict {
   rejected?: string;
   /** What he rejected has changed since (restaged, rewritten): his turn again. */
   reworked?: boolean;
+  /** He approved, and something changed after: he must look again. */
+  stale?: boolean;
 }
 
 /** A short hash of a text (precommit.yaml, as he read it); undefined for none. */
@@ -111,40 +113,40 @@ export function judge(
   // A repository in what he approved that is not found now (a git error, a
   // listing too big, removed from repos:) is stale — never skipped (G4).
   for (const repo of Object.keys(latest.heads)) {
-    if (!(repo in heads)) return { ok: false, why: `stale: ${repo || "the repository"} was part of the approval and is not found now`, approval: latest };
+    if (!(repo in heads)) return { ok: false, why: `stale: ${repo || "the repository"} was part of the approval and is not found now`, approval: latest, stale: true };
   }
   for (const [repo, head] of Object.entries(heads)) {
     const seen = latest.heads[repo];
     const name = repo || "the repository";
-    if (!seen) return { ok: false, why: `stale: ${name} was not part of the approval`, approval: latest };
+    if (!seen) return { ok: false, why: `stale: ${name} was not part of the approval`, approval: latest, stale: true };
     if (!head.startsWith(seen) && !seen.startsWith(head)) {
       // A commit approval is used up by the commit it approved: the next
       // staging is a new one waiting, not an outdated one (fourth audit, A1).
       if (kind === "commit") return { ok: false, why: `not approved: the last approval went into a commit (${seen.slice(0, 7)}) — this is a new one` };
-      return { ok: false, why: `stale: ${name} moved on after the approval (approved ${seen.slice(0, 7)}, now ${head.slice(0, 7)})`, approval: latest };
+      return { ok: false, why: `stale: ${name} moved on after the approval (approved ${seen.slice(0, 7)}, now ${head.slice(0, 7)})`, approval: latest, stale: true };
     }
   }
   // A commit approval is for exactly what was staged; a PR approval for
   // exactly the text he read.
   if (kind === "commit" && now.index) {
     if (latest.indexKind !== INDEX_KIND) {
-      return { ok: false, why: "recorded by an older PatchLens, which saw the staging differently — reload the window and approve again", approval: latest };
+      return { ok: false, why: "recorded by an older PatchLens, which saw the staging differently — reload the window and approve again", approval: latest, stale: true };
     }
     for (const repo of Object.keys(latest.index ?? {})) {
-      if (!(repo in now.index)) return { ok: false, why: `stale: the staging of ${repo || "the repository"} cannot be read now`, approval: latest };
+      if (!(repo in now.index)) return { ok: false, why: `stale: the staging of ${repo || "the repository"} cannot be read now`, approval: latest, stale: true };
     }
     for (const [repo, tree] of Object.entries(now.index)) {
-      if (latest.index?.[repo] !== tree) return { ok: false, why: `stale: what is staged in ${repo || "the repository"} changed after the approval`, approval: latest };
+      if (latest.index?.[repo] !== tree) return { ok: false, why: `stale: what is staged in ${repo || "the repository"} changed after the approval`, approval: latest, stale: true };
     }
     // The whys are part of what he approved.
     if (latest.pre !== undefined && latest.pre !== now.pre) {
-      return { ok: false, why: now.pre === undefined ? "stale: precommit.yaml is gone since the approval" : "stale: the whys in precommit.yaml changed after the approval", approval: latest };
+      return { ok: false, why: now.pre === undefined ? "stale: precommit.yaml is gone since the approval" : "stale: the whys in precommit.yaml changed after the approval", approval: latest, stale: true };
     }
   }
   if (kind === "pr") {
     if (latest.text === undefined) return { ok: false, why: "the approval carries no PR text — the text itself must be approved", approval: latest };
     if (now.text === undefined) return { ok: false, why: "there is no pr.md now — nothing approved to open", approval: latest };
-    if (latest.text !== now.text) return { ok: false, why: "stale: the PR text changed after the approval", approval: latest };
+    if (latest.text !== now.text) return { ok: false, why: "stale: the PR text changed after the approval", approval: latest, stale: true };
   }
   return { ok: true, why: `approved ${latest.at}`, approval: latest };
 }

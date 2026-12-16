@@ -94,7 +94,7 @@ reasons. They never block anything.
 | `commits` | The task's commits, and which have their reasons. |
 | `inputs`, `inputs reply <id> "…"`, `inputs seen\|done <id> --reply "…"` | Your comments as conversations, and the agent's answers. |
 | `pr-draft` | Writes the pull request's text from the lens and the notes. |
-| `approved commit\|push\|pr` | Whether you approved exactly what is there now. |
+| `approved commit\|push\|pr` | Whether you approved exactly what is there now: 0 yes, 1 not yet, 6 you rejected it, 7 changed since your approval. |
 | `wait --for commit\|push\|pr` | Sleeps until you approve, reject, comment or reply. |
 | `hooks install\|uninstall` | The git reminders. |
 

@@ -66,8 +66,9 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens pr-opened <url>                record that you opened the PR: the tab shows it as open on the remote,
                                            not as an outdated approval (gh, when installed, is asked too)
   patchlens approved commit | push | pr    whether he approved, in the lens, exactly what is there now (exit 0):
-                                           the staged changes / the HEADs / the PR text; any change makes it stale.
-                                           There is no 'approve' command: only he approves, in the tab
+                                           the staged changes and whys / the HEADs / the PR text. Exit 1 not
+                                           approved yet, 6 he rejected it, 7 stale (changed since his approval),
+                                           5 push with no remote. There is no 'approve' command: only he approves
   patchlens place [repo | beside]          where a new .analysis goes when there is none up from here: in the
                                            repository (hidden from git) or one folder above it; init creates it
   patchlens --version                      the build (a hash of the source); the tab's approvals record theirs
@@ -650,7 +651,7 @@ async function approved(args: Args): Promise<number> {
   if (!dir || !loaded) { console.error(NO_LENS); return 2; }
   if (kind === "push" && await localOnly(await reposOf(loaded.base, loaded.lens.repos))) {
     console.log(`${red("✗")} push: ${LOCAL_ONLY}`);
-    return 1;
+    return 5;
   }
   // An open PR is past its approval: nothing to open, one message (idea 39).
   if (kind === "pr") {
@@ -673,7 +674,10 @@ async function approved(args: Args): Promise<number> {
   if (v.rejected !== undefined && !v.reworked) console.log(dim(`  he rejected it: rework, then ask him to look at "${stage[0]}" again — do not ${stage[1]} before a new approval`));
   else if (v.reworked) console.log(dim(`  reworked since his no: ask him to look at "${stage[0]}" again and wait — do not ${stage[1]} before a new approval`));
   else if (!v.ok) console.log(dim(`  ask him to look at "${stage[0]}" in the lens and approve — do not ${stage[1]} before`));
-  return v.ok ? 0 : 1;
+  // One table with wait's (idea 40): 0 approved, 6 his no stands, 7 stale —
+  // he approved and something changed — 1 not approved yet (not asked, used
+  // up by a commit, reworked since his no), 5 local only.
+  return v.ok ? 0 : v.rejected !== undefined && !v.reworked ? 6 : v.stale ? 7 : 1;
 }
 
 /** Comments he left since the wait began. */
