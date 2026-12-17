@@ -20,6 +20,10 @@ description: Draw a lens of a task — the map of the code it touches (files, cl
 - **Not approved, or stale → stop**, tell him which stage waits for him
   ("Pre-commit", "Before push", "PR" in the lens), and do nothing past it.
 - Never write `approvals.jsonl` yourself. Only he approves, in the tab.
+- `layout.json` in the lens folder is where he placed the cards of the
+  diagrams. You may add or adjust entries (place a new card), but keep the
+  positions he set, and check the file yourself after: valid JSON, numbers
+  only, keys as in `references/format.md`.
 - **Read the check's own exit code.** Run `patchlens approved …` on its own,
   and act only if *it* exits 0 — never pipe it (`… | head && git commit`): the
   pipe's status is the last command's, and a refusal slips through. (Done once,

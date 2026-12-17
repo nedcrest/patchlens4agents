@@ -57,7 +57,9 @@ kept beside the lens, in `lens/layout.json`). **Spread out** rearranges the
 cards for you: each column ordered so the arrows cross less, more room where
 many arrows pass, cards moved out of the way of a long arrow — then you can
 drag on from there. **Reset layout** goes back to the automatic one. Each
-diagram keeps its own.
+diagram keeps its own. The arrows follow the cards: each leaves and enters by the sides
+that face each other — right to left, or top to bottom for cards stacked one
+above the other — so a moved card never ties its arrows in loops.
 
 ![The Pre-commit view in the logical layout, the tree hidden: discount_rate on the left, apply_discount in the middle with an arrow "uses" to it, the test on the right with an arrow "through Cart.total".](img/logical.png)
 

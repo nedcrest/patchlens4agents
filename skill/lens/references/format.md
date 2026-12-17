@@ -96,6 +96,8 @@ move it onto its change or delete it; it is never dropped.
 | file | written by | what |
 |---|---|---|
 | `precommit.yaml` | `patchlens precommit`, then you | What is staged, per symbol, with your whys — same shape as a commit note; `note-commit` carries it into the note and removes it. |
-| `inputs.jsonl` | the tab (his comments), `patchlens inputs` (your answers) | Append-only: `{id, phase, target, where, text, status: open/seen/done, reply}`; a later line with the same id updates it. |
+| `inputs.jsonl` | the tab (his comments), `patchlens inputs` (your answers) | Append-only: `{id, phase, target, where, text, quote?, status: open/seen/done, resolved?}`; a later line with the same id updates it — `add: {by, text, at}` adds a message to the conversation. |
+| `layout.json` | the tab (his drags, Spread out, Reset); you may add | `{<diagram key>: {<card id>: {x, y}}}` — each card's offset in pixels from its automatic place. Diagram keys: `flow:<full commit sha>`, `flow:staged`, `flow:prepush`, `lineage`. Card ids: `chg:<short sha or staged>:<path>#<symbol>` in the logical layouts, the dbt model name in `lineage`. Keep his entries; after a change, read it back: valid JSON, numbers only. A wrong entry is ignored by the tab, never an error. |
+| `pr.json` | `patchlens pr-opened <url>` | `{url, number?, branch?, at}` — the PR you opened, so the tab shows it open. |
 | `approvals.jsonl` | the tab only (his "Approve") | `{kind: commit/push/pr, at, heads: {repo: sha}, commits, index?, indexKind?, text?}` — what the drawing he approved from showed: the HEADs; for `commit` the staging (`index`, a hash of `git ls-files -s`); for `pr` the pr.md text. `patchlens approved` judges it against now: any difference is "stale"; no repository found is never ok. Never write it yourself. |
 | `pr.md` | `patchlens pr-draft`, then you | The PR text he approves; first line is the title. |

@@ -1066,40 +1066,70 @@ function drawArrows(cols: HTMLElement, svg: SVGSVGElement, edges: FlowEdge[], ca
   defs.appendChild(marker);
   svg.appendChild(defs);
   const tiles = new Map(Array.from(cols.querySelectorAll<HTMLElement>(cards)).map((t) => [t.dataset.id ?? "", t.getBoundingClientRect()]));
-  // Each card's arrows leave and arrive spread along its edge, ordered by
-  // where the other end is — not all from one point (his screenshot).
-  const ends = (side: "from" | "to") => {
-    const at = new Map<string, number>();
-    const by = new Map<string, FlowEdge[]>();
-    for (const e of edges) by.set(e[side], [...(by.get(e[side]) ?? []), e]);
-    for (const [id, list] of by) {
-      const r = tiles.get(id);
-      if (!r) continue;
-      const other = side === "from" ? "to" : "from";
-      list.sort((x, y) => (tiles.get(x[other])?.top ?? 0) - (tiles.get(y[other])?.top ?? 0));
-      const top = Math.min(18, r.height / 2), span = Math.max(0, Math.min(r.height - 2 * top, 26 * (list.length - 1)));
-      list.forEach((e, i) => at.set(`${e.from}\u0000${e.to}`, r.top - base.top + top + (list.length > 1 ? (span * i) / (list.length - 1) : 0)));
-    }
-    return at;
-  };
-  const outY = ends("from"), inY = ends("to");
+  // Which sides an arrow leaves and enters by, from where the two cards
+  // stand — not always left and right: a card dragged past another turned
+  // its arrows into loops (his screenshot, 2026-12-17).
+  type Side = "L" | "R" | "T" | "B";
+  const sideOf = new Map<string, [Side, Side]>();
+  const k = (e: FlowEdge) => `${e.from}\u0000${e.to}`;
   for (const e of edges) {
-    const ra = tiles.get(e.from), rb = tiles.get(e.to);
-    if (!ra || !rb) continue;
-    const k = `${e.from}\u0000${e.to}`;
-    const x1 = ra.left - base.left + cols.scrollLeft, y1 = outY.get(k)!;
-    const x2 = rb.right - base.left + cols.scrollLeft, y2 = inY.get(k)!;
-    const bend = Math.max(30, Math.abs(x1 - x2) / 2);
+    const a = tiles.get(e.from), b = tiles.get(e.to);
+    if (!a || !b) continue;
+    const pair: [Side, Side] = b.left >= a.right + 12 ? ["R", "L"]
+      : b.right <= a.left - 12 ? ["L", "R"]
+      : b.top >= a.bottom ? ["B", "T"]
+      : b.bottom <= a.top ? ["T", "B"]
+      : (b.left + b.right) / 2 < (a.left + a.right) / 2 ? ["L", "R"] : ["R", "L"];
+    sideOf.set(k(e), pair);
+  }
+  // Each side's arrows spread along it, ordered by where their other end is,
+  // so they do not cross at the card (his earlier screenshot).
+  const at = new Map<string, { x: number; y: number }>();
+  const bySide = new Map<string, { e: FlowEdge; end: 0 | 1 }[]>();
+  for (const e of edges) {
+    const pair = sideOf.get(k(e));
+    if (!pair) continue;
+    ([0, 1] as const).forEach((end) => {
+      const id = end ? e.to : e.from;
+      const key = `${id}\u0000${pair[end]}`;
+      bySide.set(key, [...(bySide.get(key) ?? []), { e, end }]);
+    });
+  }
+  const mid = (r: DOMRect) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+  for (const [key, list] of bySide) {
+    const [id, side] = key.split("\u0000") as [string, Side];
+    const r = tiles.get(id)!;
+    const vertical = side === "L" || side === "R";
+    list.sort((p, q) => {
+      const op = mid(tiles.get(p.end ? p.e.from : p.e.to)!), oq = mid(tiles.get(q.end ? q.e.from : q.e.to)!);
+      return vertical ? op.y - oq.y : op.x - oq.x;
+    });
+    const len = vertical ? r.height : r.width;
+    const pad = Math.min(18, len / 2), span = Math.max(0, Math.min(len - 2 * pad, 26 * (list.length - 1)));
+    list.forEach((p, i) => {
+      const off = pad + (list.length > 1 ? (span * i) / (list.length - 1) : 0);
+      const x = side === "L" ? r.left : side === "R" ? r.right : r.left + off;
+      const y = side === "T" ? r.top : side === "B" ? r.bottom : r.top + off;
+      at.set(`${k(p.e)}\u0000${p.end}`, { x: x - base.left + cols.scrollLeft, y: y - base.top });
+    });
+  }
+  const dir: Record<Side, [number, number]> = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] };
+  for (const e of edges) {
+    const pair = sideOf.get(k(e));
+    const p1 = at.get(`${k(e)}\u00000`), p2 = at.get(`${k(e)}\u00001`);
+    if (!pair || !p1 || !p2) continue;
+    const bend = Math.max(30, Math.hypot(p1.x - p2.x, p1.y - p2.y) / 2.5);
+    const [d1, d2] = [dir[pair[0]], dir[pair[1]]];
     const g = document.createElementNS(NS, "g");
     g.setAttribute("class", "flow-edge");
     g.dataset.from = e.from; g.dataset.to = e.to;
     const p = document.createElementNS(NS, "path");
-    p.setAttribute("d", `M${x1},${y1} C${x1 - bend},${y1} ${x2 + bend},${y2} ${x2},${y2}`);
+    p.setAttribute("d", `M${p1.x},${p1.y} C${p1.x + d1[0] * bend},${p1.y + d1[1] * bend} ${p2.x + d2[0] * bend},${p2.y + d2[1] * bend} ${p2.x},${p2.y}`);
     p.setAttribute(headAtStart ? "marker-start" : "marker-end", "url(#flow-head)");
     g.appendChild(p);
     const t = document.createElementNS(NS, "text");
-    t.setAttribute("x", String((x1 + x2) / 2));
-    t.setAttribute("y", String((y1 + y2) / 2 - 4));
+    t.setAttribute("x", String((p1.x + p2.x) / 2));
+    t.setAttribute("y", String((p1.y + p2.y) / 2 - 4));
     t.setAttribute("text-anchor", "middle");
     t.textContent = e.label;
     g.appendChild(t);
@@ -1190,9 +1220,17 @@ function saveLayout(key: string, nodes: Record<string, Offset> | null): void {
 /** Cards moved by their offsets; the diagram grows to hold them. */
 function applyLayout(cols: HTMLElement, key: string, nodeSel: string): void {
   const offs = layoutOf(key);
-  cols.querySelectorAll<HTMLElement>(nodeSel).forEach((n) => {
+  const c = cols.getBoundingClientRect();
+  const nodes = Array.from(cols.querySelectorAll<HTMLElement>(nodeSel));
+  nodes.forEach((n) => { n.style.transform = ""; });
+  // Measured at their automatic places first: a saved offset never puts a
+  // card past the left or top edge, where it would be cut off.
+  const autos = nodes.map((n) => n.getBoundingClientRect());
+  nodes.forEach((n, i) => {
     const o = offs[n.dataset.id ?? ""];
-    n.style.transform = o ? `translate(${o.x}px, ${o.y}px)` : "";
+    const x = o ? Math.max(4 - (autos[i].left - c.left + cols.scrollLeft), o.x) : 0;
+    const y = o ? Math.max(4 - (autos[i].top - c.top), o.y) : 0;
+    n.style.transform = o ? `translate(${x}px, ${y}px)` : "";
     n.classList.toggle("moved", !!o);
   });
   fitLayout(cols, nodeSel);
@@ -1208,7 +1246,7 @@ function fitLayout(cols: HTMLElement, nodeSel: string): void {
 
 /** Drag a card by any part that is not a control; a click stays a click. */
 function draggable(cols: HTMLElement, key: string, nodeSel: string, draw: () => void): void {
-  let drag: { n: HTMLElement; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | undefined;
+  let drag: { n: HTMLElement; id: string; sx: number; sy: number; ox: number; oy: number; minX: number; minY: number; moved: boolean } | undefined;
   cols.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     const t = e.target as HTMLElement;
@@ -1216,7 +1254,11 @@ function draggable(cols: HTMLElement, key: string, nodeSel: string, draw: () => 
     const n = t.closest<HTMLElement>(nodeSel);
     if (!n || !cols.contains(n) || !n.dataset.id) return;
     const o = layoutOf(key)[n.dataset.id] ?? { x: 0, y: 0 };
-    drag = { n, id: n.dataset.id, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y, moved: false };
+    // Not past the diagram's left or top edge: there it would be cut off,
+    // and nothing scrolls that way.
+    const r = n.getBoundingClientRect(), c = cols.getBoundingClientRect();
+    const autoX = r.left - c.left + cols.scrollLeft - o.x, autoY = r.top - c.top - o.y;
+    drag = { n, id: n.dataset.id, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y, minX: 4 - autoX, minY: 4 - autoY, moved: false };
   });
   const move = (e: PointerEvent) => {
     if (!drag) return;
@@ -1230,7 +1272,7 @@ function draggable(cols: HTMLElement, key: string, nodeSel: string, draw: () => 
     drag.moved = true;
     e.preventDefault();
     drag.n.classList.add("dragging");
-    drag.n.style.transform = `translate(${drag.ox + dx}px, ${drag.oy + dy}px)`;
+    drag.n.style.transform = `translate(${Math.max(drag.minX, drag.ox + dx)}px, ${Math.max(drag.minY, drag.oy + dy)}px)`;
     draw();
   };
   const up = (e: PointerEvent) => {
@@ -1241,7 +1283,7 @@ function draggable(cols: HTMLElement, key: string, nodeSel: string, draw: () => 
     document.body.classList.remove("drag-layout");
     window.getSelection()?.removeAllRanges();
     d.n.classList.remove("dragging");
-    const nodes = { ...layoutOf(key), [d.id]: { x: Math.round(d.ox + e.clientX - d.sx), y: Math.round(d.oy + e.clientY - d.sy) } };
+    const nodes = { ...layoutOf(key), [d.id]: { x: Math.round(Math.max(d.minX, d.ox + e.clientX - d.sx)), y: Math.round(Math.max(d.minY, d.oy + e.clientY - d.sy)) } };
     saveLayout(key, nodes);
     d.n.classList.add("moved");
     fitLayout(cols, nodeSel);
