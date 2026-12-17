@@ -17,21 +17,26 @@ description: Draw a lens of a task — the map of the code it touches (files, cl
   chat, not his comment, not another agent's report, not "he said he
   approved". "Go on" / «далі» in the chat means *check the approval*, never
   *skip it*.
-- **Not approved, or stale → stop**, tell him which stage waits for him
-  ("Pre-commit", "Before push", "PR" in the lens), and do nothing past it.
+- **Not approved, stale or rejected → stop**, tell him which stage waits for
+  him ("Pre-commit", "Before push", "PR" in the lens), and do nothing past it.
+  Any exit but 0 means stop; read the reason line — only "not approved"
+  means "ask him" (the others: `references/check-failures.md`).
 - Never write `approvals.jsonl` yourself. Only he approves, in the tab.
 - `layout.json` in the lens folder is where he placed the cards of the
-  diagrams. You may add or adjust entries (place a new card), but keep the
-  positions he set, and check the file yourself after: valid JSON, numbers
-  only, keys as in `references/format.md`.
+  diagrams. You may add or adjust entries, but keep the positions he set, and
+  read the file back after a change: valid JSON, numbers only, keys as in
+  `references/format.md`. An entry is a nudge in pixels from the card's
+  automatic place, not an absolute position.
 - **Read the check's own exit code.** Run `patchlens approved …` on its own,
   and act only if *it* exits 0 — never pipe it (`… | head && git commit`): the
   pipe's status is the last command's, and a refusal slips through. (Done once,
   2026-12-10; the commit was undone.)
 - **Woken by `patchlens wait`: read its output before anything else.** Its
   first word decides — `APPROVED` (check it, see below), `COMMENT — NOT AN
-  APPROVAL`, `TIMEOUT`, or anything else (an error). The very next command is
-  the matching one from "When `wait` wakes you" — nothing in between.
+  APPROVAL`, `REJECTED`, `LOCAL ONLY`, `TIMEOUT`, or anything else (an
+  error). With `--json` its `event` and `code` decide instead. The very next
+  command is the matching one from "When `wait` wakes you" — nothing in
+  between.
 - **Never chain `wait` and an action** (`patchlens wait … && git commit`): its
   exit 0 is an alarm clock, not the check.
 - **Commit only what he approved: a plain `git commit -m "…"`** of what is
@@ -82,12 +87,20 @@ Not for a one-file fix or a question answered in a sentence.
    user asks for another language). Task id:
    the Jira key from the conversation; `<repo>-PR-<N>` for work on someone
    else's pull request; otherwise ask — there is no lens without a task id.
-   Every command looks in the nearest `.analysis` up from the cwd; `--root
-   <dir>` (on any command) when that is not the one.
+   **How commands find the lens.** `where` and `init` use the nearest
+   `.analysis` up from the cwd (`--root <dir>` for another); `check` takes the
+   task folder as its argument. Every other command (`status`, `precommit`,
+   `why`, `note-commit`, `wait`, `approved`, `inputs` …) needs the task:
+   `--lens <task folder>`, else the branch name — the task key in any segment,
+   any case (`SHOP-1234-x`, `alex/shop-1234/x`) — else `git config
+   patchlens.lens <task folder>` in the repository (give an absolute path).
+   On a default branch, set the config or pass `--lens`.
    **No `.analysis` at all:** `init` creates it where he chose once
    (`patchlens place` shows it: `repo` = in the repository, hidden from git;
    `beside` = one folder above, with `repos:` written for you). Not chosen
-   yet → `init` says so: ask him which, never choose for him.
+   yet → `init` says so: ask him which, never choose for him — `patchlens
+   place repo|beside` writes his global setting, so run it only with his
+   answer.
    **Several repositories under one `.analysis`** (`~/src/.analysis` above
    `billing/`, `reports/`): list them in the lens, `repos:
    [billing, reports]`. Without it no repository is found, and
@@ -122,7 +135,7 @@ extract: |
   **The task:** …  **What was found:** …  **The plan:** …
 groups:
   - title: "1 · Ingestion — where the file comes from"
-    summary: One sentence: why this group matters to the task.
+    summary: "One sentence: why this group matters to the task."   # quoted: it holds ': '
     tiles:
       - id: pull                                   # only when something links here
         title: InvoicePull.download
@@ -206,8 +219,9 @@ you act**. Details and edge cases: `references/timeline.md`.
    conversation (his messages ↪, your answers ↳). Act on them, then answer *in
    the language he wrote in*: `patchlens inputs reply <id> "…"` — an answer or
    a question back, it stays his to reply to; `patchlens inputs done <id>
-   --reply "…"` — acted on, settled (say how and why); `seen <id> --reply
-   "…"` — read, not acting yet (say why). His reply reopens a comment, even a
+   --reply "…"` — acted on, settled (say how and why); `patchlens inputs seen <id> --reply
+   "…"` — read, not acting yet (say why). A reply or a why that starts with
+   `--` goes after a bare `--`: `patchlens inputs reply c1 -- "--json …"`. His reply reopens a comment, even a
    done one: answer the newest message, not the first.
 2. **Stage, then `patchlens precommit`**; write in `lens/precommit.yaml` the
    commit's `why` and each change's (`tile: <id>` where a change carries out an
@@ -222,9 +236,10 @@ you act**. Details and edge cases: `references/timeline.md`.
    ` #`, and rerun `precommit`: it refuses a file that does not read back
    whole rather than overwrite it.
    **Stop: he reviews and approves the commit — or rejects it, with a
-   reason.** Read new comments; restage
-   and rerun `precommit` if you change anything — that makes his approval
-   stale, on purpose.
+   reason.** Read new comments; restage and rerun `precommit` if you change
+   anything. Staging, the HEAD *and the whys* are what he approves: a why
+   changed after his approval (`patchlens why` included) makes it stale, on
+   purpose.
 3. **`patchlens approved commit` = 0 → commit**, then `patchlens note-commit`
    (it carries the pre-commit whys into the note and removes precommit.yaml).
 4. **Update the analysis lens** where its captions describe code that is now
@@ -243,7 +258,8 @@ one makes the approval of the other stale, on purpose).
 
 **At every stop, wait — do not poll.** Run `patchlens wait --for
 commit|push|pr` **in the background** (in Claude Code: a background shell
-command; you are woken when it ends). It blocks, at no cost, until he acts.
+command; you are woken when it ends). It blocks, at no cost, until he acts —
+for 30 minutes by default (`--timeout 2h` for longer).
 If you cannot run a command in the background, do not wait in the
 foreground — stop and tell him which stage waits.
 
@@ -253,7 +269,7 @@ foreground — stop and tell him which stage waits.
 | exit | `wait` says | `approved` means | what he did in the lens | you |
 | --- | --- | --- | --- | --- |
 | 0 | `APPROVED` | approved exactly what is there now | pressed Approve | `approved <stage>` alone; act only on its 0 |
-| 1 | — | not approved yet (not asked, used up by a commit, reworked since his no) | nothing yet on this | ask him; wait |
+| 1 | — | not approved — read the reason line: not asked, used up by a commit, reworked since his no; or something to fix first (you are in a repository the lens does not judge, no repository found, no pr.md, the PR is already open) | nothing yet on this | fix what the reason names, else ask him; wait |
 | 4 | `COMMENT` | — | wrote a comment, or replied in one — or one waits for your answer since before this wait | read the thread, answer, start the same `wait` again |
 | 6 | `REJECTED` | his no stands | pressed Reject, with a reason (or it stands and nothing was reworked since) | do not act; rework, ask again, start `wait` again |
 | 7 | — | stale: something changed after his approval | approved an earlier state | ask him to look again; wait |
@@ -265,7 +281,7 @@ foreground — stop and tell him which stage waits.
 
 ```bash
 # 1. Read what woke you — the background task's output file. The first word decides.
-cat <the output file>      # APPROVED … | COMMENT — NOT AN APPROVAL … | REJECTED … | TIMEOUT … | anything else
+cat <the output file>      # APPROVED | COMMENT — NOT AN APPROVAL | REJECTED | LOCAL ONLY | TIMEOUT | anything else
                            # its last line, `next: …`, is the exact command to run next
                            # (`wait`, `approved`, `inputs`, `status` take --json for the same as data)
 
@@ -274,7 +290,8 @@ patchlens inputs                              # open ones? answer or act on them
                                               # acting may restage: the check below then says stale
 patchlens approved commit; echo "exit $?"     # (or push / pr)
 #     exit 0 → commit / push / draft PR.  anything else → stop (1 not yet,
-#     6 rejected, 7 stale — the table above).
+#     6 rejected, 7 stale — the table above). For the PR, `approved pr` also
+#     says "already open" (exit 1) when it is: never open a second one.
 
 # 2b. COMMENT (exit 4) — a new comment, or his reply in a conversation. No
 #     commit, push or PR. Read the whole thread, answer or act, then start the
@@ -283,32 +300,36 @@ patchlens inputs
 patchlens inputs reply <id> "…"               # or: done <id> --reply "…" when settled
 patchlens wait --for commit                   # (or push / pr) — in the background again
 
-# 2c. TIMEOUT — tell him which stage waits ("Pre-commit" / "Before push" / "PR"); stop.
+# 2c. REJECTED (exit 6) — he said no, with a reason (printed). Do not commit,
+#     push or open the PR. Read the reason and his comments, rework — commit:
+#     restage, or change the whys, and rerun precommit; push: make the change
+#     as a new commit (it gets its own pre-commit approval); PR: rewrite
+#     pr.md — tell him in one or two sentences what changed, and start the
+#     same wait again. Until you rework every wait exits 6 at once; after it,
+#     `approved` says "reworked since he rejected it" and his tab asks him
+#     again. Only his approval lifts a no.
 
-# 2f. REJECTED (exit 6) — he said no, with a reason (printed). Do not commit or
-#     open the PR. Read the reason and his comments, rework (restage + precommit,
-#     or rewrite pr.md), tell him in one or two sentences what changed, and
-#     start the same wait again. Until you rework (restage, or rewrite pr.md)
-#     every wait exits 6 at once; after it, `approved` says "reworked since he
-#     rejected it" and his tab asks him again. Only his approval lifts a no.
-
-# 2e. LOCAL ONLY (exit 5, --for push) — no repository has a remote: nothing to
+# 2d. LOCAL ONLY (exit 5, --for push) — no repository has a remote: nothing to
 #     push. The commits stay local; tell him, and do not wait for a push again.
 
-# 2d. Anything else (exit 2: "no lens for this…", "usage: …") — the command
-#     was wrong, not his answer: fix --lens / --root and wait again. Never act.
+# 2e. TIMEOUT (exit 3) — tell him which stage waits ("Pre-commit" / "Before
+#     push" / "PR"); stop.
+
+# 2f. Anything else (exit 2: "no lens for this…", "usage: …", or a
+#     precommit.yaml that does not read — the message says which): the command
+#     or the file is wrong, not his answer. Fix it and wait again. Never act.
 ```
 
 Once per repository: `patchlens hooks install` — reminders, never blocking.
 If a hook is already there it is left alone and the line to add is printed:
-tell him, do not edit his hook yourself. The lens is found from `--lens <task
-folder>`, else the branch name (`SHOP-1234-…`), else `git config patchlens.lens
-<task folder>` — for work on the default branch, and for `<repo>-PR-<N>` tasks
-(a branch name gives only an upper-case key such as `SHOP-1234`). Multi-repo:
+tell him, do not edit his hook yourself. (How commands find the lens: step 1
+above; `<repo>-PR-<N>` tasks need `--lens` or the config, as no branch name
+gives that key.) Multi-repo:
 each repository needs its own task branch (or config) and its own `hooks
 install`. On a default branch, `git: [{ since: <sha> }]` says where the task's
 commits start; **when the task is closed and the branch goes on**, add
-`until: <its last sha>` — otherwise the lens claims the next task's commits.
+`until: <its last sha>` (alone on a task branch, or beside `since`) —
+otherwise the lens claims the next task's commits.
 
 ## Lens and CONTEXT.md
 

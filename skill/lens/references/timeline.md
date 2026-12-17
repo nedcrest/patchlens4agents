@@ -1,7 +1,8 @@
 # The timeline in detail
 
-Everything here was found by running the timeline end to end in a sandbox
-(2026-12-10). SKILL.md has the steps; this has the edges.
+Most of this was found by running the timeline end to end in a sandbox, and
+the rest by using it on real tasks. SKILL.md has the steps; this has the
+edges.
 
 ## Comments (`patchlens inputs`)
 

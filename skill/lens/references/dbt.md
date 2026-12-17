@@ -9,7 +9,9 @@ repo's own dbt skills). This page only says how to draw what was found.
 When two or more models on the lens are related, the tab shows a **dbt
 lineage** graph above the groups: one card per model, upstream on the left,
 arrows towards the models built from it. A click on a card goes to the
-model's tile.
+model's tile. He can drag the cards, Spread them out or Reset them; that
+layout is his, kept in `lens/layout.json` under the key `lineage` (the card
+ids are the model names).
 
 ## Which models to include
 
