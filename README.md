@@ -13,7 +13,7 @@ better as a map than as pages of prose. The agent already knows where
 everything is; PatchLens makes it draw that, and lets you check each piece
 against the code with one click.
 
-**New here? Read [the guide](docs/guide/README.md).** It covers installing,
+**New here? Read [the guide](https://nedcrest.github.io/patchlens4agents/)** ([source](docs/guide/README.md)). It covers installing,
 reading a lens, what an agent does with it, your comments, and the commit,
 push and PR approvals. (With [mdBook](https://rust-lang.github.io/mdBook/)
 installed, `mdbook serve docs/guide` shows it as a book.)
@@ -53,8 +53,8 @@ your colleagues' code.
   approvals.
 - **The `patchlens` CLI** (`src/cli.ts`): what an agent runs — `status` (where
   the task stands, and the next command), `init`, `check`, `precommit`, `why`,
-  `note-commit`, `wait`, `approved`, `pr-draft` and more; `--json` where an
-  agent reads the answer.
+  `note-commit`, `wait`, `approved`, `pr-draft`, `pr-opened` and more;
+  `--json` where an agent reads the answer.
 - **The agent skill** (`skill/lens/`): the instructions an agent (Claude Code,
   or any agent that reads a skill file) follows to write a lens and to stop at
   every approval.

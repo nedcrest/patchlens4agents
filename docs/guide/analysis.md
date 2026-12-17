@@ -11,8 +11,8 @@ itself.
 
 - **The title and the timeline.** The task's id and title; under them a strip:
   **Analysis**, then a button per commit, then **Pre-commit**, **Before push**
-  and **PR** when there is something there. The strip is on the
-  [Commits](commits.md) and [Approvals](approvals.md) pages explain it.
+  and **PR** when there is something there. The [Commits](commits.md) and
+  [Approvals](approvals.md) pages explain the strip.
 - **In short** — the extract: the task, what was found, the plan. Three short
   paragraphs, written last.
 - **Groups**, each with a title and a sentence on why it matters. Each group

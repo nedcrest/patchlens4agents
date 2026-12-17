@@ -1,9 +1,10 @@
 # Comment for the agent
 
-You can leave the agent a note on what it proposes or on what it has staged.
-It reads your notes before its next step — whichever agent follows the skill,
-in whatever terminal — and answers under each one. You do not have to switch to the agent's
-chat, and the note stays next to the code it is about.
+You can talk to the agent in the lens: about what it proposes, what it has
+staged, the whole commit, or the pull request text. It reads your comments
+before its next step — whichever agent follows the skill, in whatever terminal
+— answers under each one, and you reply until it is settled. You do not have
+to switch to the agent's chat, and the conversation stays with the task.
 
 ## Where you can comment
 

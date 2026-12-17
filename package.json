@@ -106,12 +106,12 @@
       },
       {
         "command": "patchlens.toggleAutoOpen",
-        "title": "Toggle Opening New Lenses",
+        "title": "Open a New Lens by Itself (On/Off)",
         "category": "PatchLens"
       },
       {
         "command": "patchlens.chooseLang",
-        "title": "Choose the Lens Language",
+        "title": "Lens Language",
         "category": "PatchLens"
       },
       {

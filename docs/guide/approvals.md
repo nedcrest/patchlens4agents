@@ -9,9 +9,11 @@ within 30 minutes, it stops waiting and tells you which stage waits for you.
 
 When the agent waits for you, a line under the timeline says so: "The agent
 waits for your approval: the commit, …". The timeline's buttons say each
-stage's state: **Pre-commit** says **your approval**, **✓ approved** or **↻
-approve again**; **Before push** and **PR** say **your approval**,
-**approved** or **approval outdated**.
+stage's state: **Pre-commit** says **your approval**, **✓ approved**, **↻
+approve again** or **✗ rejected**; **Before push** says **your approval**,
+**approved** or **approval outdated** (**Local only** where there is no
+remote); **PR** says the same, or **rejected** — and once it is open, the
+teal **PR #N · open** (draft, merged or closed).
 
 ## Pre-commit
 
@@ -60,8 +62,10 @@ PR…** says no with a reason, as for a commit.
 Once the pull request is open on the remote, its card turns teal — **PR #N ·
 open** (or draft, merged, closed) — and links to it. The approval was for
 opening it; commits pushed to its branch afterwards go into it, so they no
-longer show it as outdated. PatchLens learns this from GitHub's `gh` when it
-is installed, or from the agent, which records the PR it opened.
+longer show it as outdated. PatchLens learns this from GitHub's `gh` for the
+task's own branch when `gh` is installed, or from the agent, which records
+the PR it opened (`patchlens pr-opened`). Another task's branch checked out in
+the same repository never lends its PR to this lens.
 
 The text follows your repository's pull request template when it has one
 (`.github/pull_request_template.md`). Otherwise the agent uses yours — point

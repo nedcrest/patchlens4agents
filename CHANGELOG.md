@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- `lens/layout.json` and `lens/pr.json` are no longer taken for lenses:
+  `patchlens check` failed after the first drag of a card or after
+  `pr-opened`, and the side panel listed them as broken lenses.
+- A rejected push is reworked by a new commit: `wait` and `status` no longer
+  tell the agent to rewrite the PR text, which left every wait "rejected".
+- A task key in any case finds its folder and commits; a `git:` entry with
+  only `until` passes the schema.
+- The skill, the guide and the CLI's help agree with what the code does (a
+  docs audit): every first word of `wait`, every reason `approved` gives,
+  how commands find a lens, the side panel's settings, installing with
+  Insiders or VSCodium.
+
+
 ## 0.2.1 — 2026-12-17
 
 ### Diagrams keep your layout
@@ -8,7 +23,8 @@
   layout stays after reopening the lens or restarting VS Code (it is kept
   beside the lens, in `lens/layout.json`).
 - **Spread out** arranges the cards so the arrows cross less and run clear
-  of other cards; **Reset layout** goes back to the automatic one.
+  of other cards; **Reset layout** goes back to the automatic one. Both are
+  on every diagram that has arrows.
 - Arrows leave and enter by the sides that face each other — right to left,
   or top to bottom for stacked cards — so moved cards never tie them in loops.
 

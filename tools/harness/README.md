@@ -4,6 +4,10 @@ The real `dist/panel.js` and `media/panel.css` in a plain page, with the
 extension host replaced by canned answers built from a real lens and the real
 files around it. For screenshots and quick checks in headless Chromium.
 
+`npm run build` rebuilds `dist/`, and with it the `patchlens` command an agent
+runs: afterwards run `npm run install-local` again, so the command and the
+installed extension are one build.
+
 ```bash
 npm run build
 npx esbuild tools/harness/mkdata.ts --bundle --platform=node --outfile=tools/harness/out/mkdata.js

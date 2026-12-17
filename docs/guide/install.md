@@ -6,10 +6,12 @@ an agent follows. All three come from this repository.
 
 ## Install
 
-You need Node.js 20 or newer, git and VS Code.
+You need Node.js 20 or newer, git, and VS Code with its `code` command on your
+PATH (in VS Code: **Shell Command: Install 'code' command in PATH** on macOS;
+on Linux and Windows the installer adds it).
 
 ```bash
-git clone <this repository> patchlens4agents
+git clone https://github.com/nedcrest/patchlens4agents.git
 cd patchlens4agents
 npm install
 npm run install-local
@@ -20,6 +22,12 @@ that the extension and the `patchlens` command (`dist/patchlens.js`) carry the
 same build id. Run it again after every update, then reload the VS Code window:
 an approval records the build of the tab that gave it, and a command on another
 build disagrees with it.
+
+`install-local` looks for the installed extension in `~/.vscode/extensions`.
+With VS Code Insiders, VSCodium, or a custom extensions folder it says "build
+mismatch … not found at …" although the install worked: point it at your
+folder with `VSCODE_EXTENSIONS=~/.vscode-insiders/extensions npm run
+install-local` (or `~/.vscode-oss/extensions` for VSCodium).
 
 Then put the command where an agent's shell finds it, and the skill where your
 agent reads skills from. For Claude Code:
@@ -76,7 +84,9 @@ the open folders and the folder above each. **Settings** under it:
 |---|---|
 | **Where lenses are found** | Extra folders to look in, besides the open folders and their parents. **Add a folder…** adds one. |
 | **Open a new lens by itself** | When an agent writes a new lens, its tab opens at once. On by default. |
+| **Lens language** | The language the agent writes the lens's explanations in: English (the default), Українська, Deutsch, Français, Español, Polski, Português, Italiano, or any code under **Other…**. Kept in `git config --global patchlens.lang`, so agents in any terminal see it too. [More](analysis.md#the-lens-in-your-language). |
 | **Lens format (JSON schema)** | Opens the schema a lens is checked against. |
+| **All settings…** | PatchLens's settings in VS Code's settings editor. |
 
 `patchlens.maxSnippetLines` (in **All settings…**) is the longest code fragment
 shown inside a tile; the rest is behind **Open in editor**.
@@ -85,8 +95,8 @@ shown inside a tile; the rest is behind **Open in editor**.
 
 When PatchLens is reinstalled, the files on disk change but the open window
 keeps running the old build until it reloads. PatchLens notices within a few
-seconds: a yellow strip across every lens tab and a notification, both with
+seconds: a yellow strip across every lens tab, and a notification, both with
 **Reload Window**. Until you reload, **Approve** refuses — an approval from the
 old build might not match what the new `patchlens` command checks.
 
-![A lens tab with a yellow strip across the top: "A newer PatchLens is installed (5f2c9e1d7a); this window still runs 60d778240d. Approve after reloading", with a Reload Window button; below, a notification with the same news and its own Reload Window button.](img/skew.png)
+![A lens tab with a yellow strip across the top: "A newer PatchLens is installed (5f2c9e1d7a); this window still runs 60d778240d. Approve after reloading", with a Reload Window button.](img/skew.png)

@@ -116,11 +116,14 @@ reasons. They never block anything.
 | `why <path#symbol> "…"`, `why --commit "…"`, `uses <a> <b>` | Writes one reason or one arrow into the pre-commit, always valid YAML. |
 | `note-commit [rev]` | Writes a commit's note; the pre-commit reasons move into it. |
 | `commits` | The task's commits, and which have their reasons. |
-| `inputs`, `inputs reply <id> "…"`, `inputs seen\|done <id> --reply "…"` | Your comments as conversations, and the agent's answers. |
+| `inputs [--all]`, `inputs reply <id> "…"`, `inputs seen\|done <id> [--reply "…"]` | Your comments as conversations, and the agent's answers. |
 | `pr-draft` | Writes the pull request's text from the lens and the notes. |
-| `approved commit\|push\|pr` | Whether you approved exactly what is there now: 0 yes, 1 not yet, 6 you rejected it, 7 changed since your approval. |
-| `wait --for commit\|push\|pr` | Sleeps until you approve, reject, comment or reply. |
+| `pr-opened <url>` | Records the pull request the agent opened, so its card turns teal. |
+| `approved commit\|push\|pr` | Whether you approved exactly what is there now: 0 yes, 1 not yet, 5 no remote, 6 you rejected it, 7 changed since your approval. |
+| `wait --for commit\|push\|pr [--timeout 30m]` | Sleeps until you approve, reject, comment or reply. |
 | `hooks install\|uninstall` | The git reminders. |
+| `--version` | The build; your tab's approvals record theirs. |
 
-A task's lens is found from `--lens <task folder>`, from the branch name
-(`SBX-1-…`), or from `git config patchlens.lens <task folder>`.
+A task's lens is found from `--lens <task folder>`, from the branch name — the
+task key in any part of it, in any case (`SBX-1-…`, `alex/sbx-1/…`) — or from
+`git config patchlens.lens <task folder>`.
