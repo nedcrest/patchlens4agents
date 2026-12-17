@@ -21,7 +21,7 @@ to switch to the agent's chat, and the conversation stays with the task.
 Select **Comment**, write, and select **Send to the agent**. **Cancel** keeps
 nothing.
 
-![Proposed tiles of the tinyshop lens. Under "A rounded line price", an earlier comment opened from its toggle: the question, "done", and the agent's answer. Under "The receipt stops rounding on its own", a new comment being written, with Send to the agent and Cancel.](img/comments-plan.png)
+![Proposed tiles of the tinyshop lens. Under "A rounded line price", a conversation: the question, the agent's answer, "the agent marked it done — resolve it, or reply if it is not", and Reply and Resolve. Under "The receipt stops rounding on its own", a new comment being written, with Send to the agent and Cancel.](img/comments-plan.png)
 
 ## What happens to it
 

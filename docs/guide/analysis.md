@@ -104,4 +104,4 @@ pulls the columns apart. Drag a model to place it yourself; **Spread out** and
 **Reset layout** work as in [the logical layout](commits.md), and the graph
 stays as you left it.
 
-![The dbt lineage graph of a made-up project, the tree hidden: stg_orders, stg_payments and stg_refunds feed int_order_payments; it feeds int_customer_orders and fct_orders, then dim_customers and customer_ltv. The arrow from stg_refunds is labelled "read, not used".](img/lineage.png)
+![The dbt lineage graph of a made-up project after Spread out, the tree hidden: stg_orders, stg_payments and stg_refunds feed int_order_payments, the arrow from stg_refunds labelled "read, not used"; it feeds int_customer_orders and fct_orders; dim_customers sits lower, so the long arrow from fct_orders to customer_ltv passes above it.](img/lineage.png)

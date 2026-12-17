@@ -64,7 +64,7 @@ left, or top to bottom for cards stacked one above the other — so a moved card
 never ties its arrows in loops, and no card can be dragged past the diagram's
 left or top edge.
 
-![The Pre-commit view in the logical layout, the tree hidden: discount_rate on the left, apply_discount in the middle with an arrow "uses" to it, the test on the right with an arrow "through Cart.total".](img/logical.png)
+![The Pre-commit view in the logical layout, the tree hidden: Spread out, Reset layout and "drag a card to move it" above the diagram; discount_rate on the left, apply_discount in the middle with an arrow "uses" to it, the test on the right with an arrow "through Cart.total".](img/logical.png)
 
 The arrows are what the agent wrote (`uses` on each change); a change with no
 relation to the others stands below, under **Not related to the other
