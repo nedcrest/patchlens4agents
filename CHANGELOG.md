@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.1 — 2026-12-17
+
+### Diagrams keep your layout
+- Drag the cards of any diagram — the logical layout of a commit, the
+  pre-commit and before push, the dbt lineage; the arrows follow, and the
+  layout stays after reopening the lens or restarting VS Code (it is kept
+  beside the lens, in `lens/layout.json`).
+- **Spread out** arranges the cards so the arrows cross less and run clear
+  of other cards; **Reset layout** goes back to the automatic one.
+- Arrows leave and enter by the sides that face each other — right to left,
+  or top to bottom for stacked cards — so moved cards never tie them in loops.
+
+### Fixes
+- Two lenses over one repository no longer show the same pull request: a PR
+  is looked up only on the task's own branch, or from the lens's own record.
+- A task key is read from any segment of a branch name, in any case
+  (`name/shop-12/x`), so the lens is found from such branches without
+  `--lens`.
+- `patchlens status` names a merged or closed PR instead of calling it stale.
+
 ## 0.2.0 — 2026-12-16
 
 Talk to the agent in the lens, say no with a reason, and an agent CLI that
