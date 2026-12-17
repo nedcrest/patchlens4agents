@@ -38,6 +38,8 @@ export interface ViewLens {
   inputs: Input[];
   /** The dbt models the tiles name, as a left-to-right graph; absent with fewer than two related. */
   lineage?: Lineage;
+  /** Where he dragged the cards of each diagram (idea 41), by diagram key. */
+  layouts?: Record<string, Record<string, { x: number; y: number }>>;
 }
 
 export interface Entry { name: string; dir: boolean }
@@ -108,6 +110,8 @@ export type ToHost =
   /** His reply in a comment's conversation, and his "Resolve" (IDEAS 38). */
   | { type: "reply"; id: string; text: string }
   | { type: "resolve"; id: string }
+  /** A diagram's card offsets after a drag or "Spread out"; null = Reset (idea 41). */
+  | { type: "layout"; key: string; nodes: Record<string, { x: number; y: number }> | null }
   | { type: "diff"; key: string; repo: string; sha: string; path: string; start?: number; end?: number; gen: number }
   /** His click on "Reload Window" in the newer-build banner. */
   | { type: "reload" };

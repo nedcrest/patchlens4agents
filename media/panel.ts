@@ -850,7 +850,7 @@ function renderCommitView(main: HTMLElement): void {
       : d ? `What is staged is not what the agent described — ${d}. Ask the agent to run patchlens precommit again; then approve.` : undefined));
   }
   if (!data) { main.appendChild(el("p", "pending", "Reading the commit…")); return; }
-  if (state.layout === "logic") { main.appendChild(flowEl(data.changes, false)); return; }
+  if (state.layout === "logic") { main.appendChild(flowEl(data.changes, false, `flow:${c.sha}`)); return; }
   // One group per file, in the commit's order.
   const files = new Map<string, ViewChange[]>();
   for (const ch of data.changes) { if (!files.has(ch.file)) files.set(ch.file, []); files.get(ch.file)!.push(ch); }
@@ -909,7 +909,7 @@ function renderPrepush(main: HTMLElement): void {
   }
   const loaded = list.map((c) => askCommit(c));
   if (loaded.some((x) => !x)) { main.appendChild(el("p", "pending", `Reading ${loaded.filter((x) => !x).length} commits…`)); return; }
-  if (state.layout === "logic") { main.appendChild(flowEl((loaded as CommitView[]).flatMap((d) => d.changes), true)); return; }
+  if (state.layout === "logic") { main.appendChild(flowEl((loaded as CommitView[]).flatMap((d) => d.changes), true, "flow:prepush")); return; }
   // Under the analysis tile each change carries out; the rest by file.
   const byTile = new Map<string, ViewChange[]>();
   for (const data of loaded as CommitView[]) {
@@ -978,7 +978,7 @@ function tileLinks(): Map<string, { to: string; label?: string }[]> {
   return m;
 }
 
-function flowEl(changes: ViewChange[], withCommit: boolean): HTMLElement {
+function flowEl(changes: ViewChange[], withCommit: boolean, key: string): HTMLElement {
   const wrap = el("div", "flow");
   const flow = flowLayout(changes.map((c) => ({ id: c.id, sha: c.sha, path: c.path, symbol: c.symbol, uses: c.uses, tile: c.tile })), tileLinks());
   const byId = new Map(changes.map((c) => [c.id, c]));
@@ -999,9 +999,11 @@ function flowEl(changes: ViewChange[], withCommit: boolean): HTMLElement {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.classList.add("flow-arrows");
     cols.appendChild(svg);
+    if (flow.edges.length) wrap.appendChild(layoutBar(key, () => spreadOut(cols, key, ".tile.change", flow.columns, flow.edges)));
     wrap.appendChild(cols);
     const draw = () => drawArrows(cols, svg, flow.edges);
-    requestAnimationFrame(draw);
+    requestAnimationFrame(() => { applyLayout(cols, key, ".tile.change"); draw(); });
+    draggable(cols, key, ".tile.change", draw);
     // Tiles open and close, the tab is resized, the spacing slider moves: the arrows follow.
     followRedraws(cols, draw);
     cols.addEventListener("mouseover", (e) => highlight(svg, (e.target as HTMLElement).closest<HTMLElement>(".tile.change")?.dataset.id));
@@ -1152,7 +1154,9 @@ function lineageEl(l: Lineage): HTMLElement {
   // Drawn downstream → upstream with the tip at the start: the arrow reads left to right.
   const edges = l.edges.map((e) => ({ from: e.to, to: e.from, label: e.via === "ref" ? "" : e.label }));
   const draw = () => { if (d.open) drawArrows(cols, svg, edges, ".lnode", true); };
-  requestAnimationFrame(draw);
+  body.insertBefore(layoutBar("lineage", () => spreadOut(cols, "lineage", ".lnode", l.columns, edges)), cols);
+  requestAnimationFrame(() => { applyLayout(cols, "lineage", ".lnode"); draw(); });
+  draggable(cols, "lineage", ".lnode", draw);
   followRedraws(cols, draw);
   cols.addEventListener("mouseover", (e) => highlight(svg, (e.target as HTMLElement).closest<HTMLElement>(".lnode")?.dataset.id));
   cols.addEventListener("mouseleave", () => highlight(svg, undefined));
@@ -1163,6 +1167,186 @@ function lineageEl(l: Lineage): HTMLElement {
   }
   d.appendChild(body);
   return d;
+}
+
+// ─────────────────────────────── diagram layout ───────────────────────────────
+//
+// Every diagram keeps where he put its cards (idea 41): each card's offset
+// from its automatic place, per diagram key, saved beside the lens
+// (lens/layout.json) — so it is the same after reopening the lens or
+// restarting VS Code. "Reset" drops it; "Spread out" computes one that
+// untangles the arrows, and saves it like a manual one.
+
+type Offset = { x: number; y: number };
+const layoutOf = (key: string): Record<string, Offset> => lens?.layouts?.[key] ?? {};
+
+function saveLayout(key: string, nodes: Record<string, Offset> | null): void {
+  if (!lens) return;
+  lens.layouts ??= {};
+  if (nodes && Object.keys(nodes).length) lens.layouts[key] = nodes; else delete lens.layouts[key];
+  send({ type: "layout", key, nodes: nodes && Object.keys(nodes).length ? nodes : null });
+}
+
+/** Cards moved by their offsets; the diagram grows to hold them. */
+function applyLayout(cols: HTMLElement, key: string, nodeSel: string): void {
+  const offs = layoutOf(key);
+  cols.querySelectorAll<HTMLElement>(nodeSel).forEach((n) => {
+    const o = offs[n.dataset.id ?? ""];
+    n.style.transform = o ? `translate(${o.x}px, ${o.y}px)` : "";
+    n.classList.toggle("moved", !!o);
+  });
+  fitLayout(cols, nodeSel);
+}
+
+function fitLayout(cols: HTMLElement, nodeSel: string): void {
+  cols.style.minHeight = "";
+  const top = cols.getBoundingClientRect().top;
+  let bottom = 0;
+  cols.querySelectorAll<HTMLElement>(nodeSel).forEach((n) => { bottom = Math.max(bottom, n.getBoundingClientRect().bottom - top); });
+  if (bottom > cols.clientHeight) cols.style.minHeight = `${Math.ceil(bottom) + 16}px`;
+}
+
+/** Drag a card by any part that is not a control; a click stays a click. */
+function draggable(cols: HTMLElement, key: string, nodeSel: string, draw: () => void): void {
+  let drag: { n: HTMLElement; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | undefined;
+  cols.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("button, a, input, textarea, select, summary, .code, .c-input")) return;
+    const n = t.closest<HTMLElement>(nodeSel);
+    if (!n || !cols.contains(n) || !n.dataset.id) return;
+    const o = layoutOf(key)[n.dataset.id] ?? { x: 0, y: 0 };
+    drag = { n, id: n.dataset.id, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y, moved: false };
+  });
+  const move = (e: PointerEvent) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    if (!drag.moved) {
+      // From here it is a drag, not a text selection.
+      document.body.classList.add("drag-layout");
+      window.getSelection()?.removeAllRanges();
+    }
+    drag.moved = true;
+    e.preventDefault();
+    drag.n.classList.add("dragging");
+    drag.n.style.transform = `translate(${drag.ox + dx}px, ${drag.oy + dy}px)`;
+    draw();
+  };
+  const up = (e: PointerEvent) => {
+    if (!drag) return;
+    const d = drag;
+    drag = undefined;
+    if (!d.moved) return;
+    document.body.classList.remove("drag-layout");
+    window.getSelection()?.removeAllRanges();
+    d.n.classList.remove("dragging");
+    const nodes = { ...layoutOf(key), [d.id]: { x: Math.round(d.ox + e.clientX - d.sx), y: Math.round(d.oy + e.clientY - d.sy) } };
+    saveLayout(key, nodes);
+    d.n.classList.add("moved");
+    fitLayout(cols, nodeSel);
+    draw();
+    // The click that ends a drag must not open the card it was dropped on.
+    const stop = (c: Event) => { c.stopPropagation(); c.preventDefault(); };
+    window.addEventListener("click", stop, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 0);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  redrawStops.push(() => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); });
+}
+
+/**
+ * "Spread out": from the automatic places, order each column so a card sits
+ * near the cards it is joined to (fewer crossings), give each gap between
+ * columns room for the arrows that cross it, and keep cards from overlapping.
+ * The result is saved as offsets, like a manual layout.
+ */
+function spreadOut(cols: HTMLElement, key: string, nodeSel: string, columns: string[][], edges: { from: string; to: string }[]): void {
+  const els = new Map(Array.from(cols.querySelectorAll<HTMLElement>(nodeSel)).map((n) => [n.dataset.id ?? "", n]));
+  els.forEach((n) => { n.style.transform = ""; });
+  const base = cols.getBoundingClientRect();
+  const auto = new Map<string, { x: number; y: number; w: number; h: number }>();
+  els.forEach((n, id) => { const r = n.getBoundingClientRect(); auto.set(id, { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height }); });
+  const cols2 = columns.map((c) => c.filter((id) => auto.has(id)));
+  const colOf = new Map<string, number>();
+  cols2.forEach((c, i) => c.forEach((id) => colOf.set(id, i)));
+  const near = new Map<string, string[]>();
+  for (const e of edges) {
+    if (!colOf.has(e.from) || !colOf.has(e.to)) continue;
+    near.set(e.from, [...(near.get(e.from) ?? []), e.to]);
+    near.set(e.to, [...(near.get(e.to) ?? []), e.from]);
+  }
+  // x: each gap grows with the arrows that pass through it.
+  const width = (i: number) => Math.max(0, ...cols2[i].map((id) => auto.get(id)!.w));
+  const crossing = (i: number) => edges.filter((e) => {
+    const a = colOf.get(e.from), b = colOf.get(e.to);
+    return a !== undefined && b !== undefined && Math.min(a, b) <= i && Math.max(a, b) > i;
+  }).length;
+  const x0 = Math.min(...[...auto.values()].map((a) => a.x));
+  const left = (i: number) => Math.min(...cols2[i].map((id) => auto.get(id)!.x));
+  // Never narrower than now: spreading out only ever adds room.
+  const gapNow = (i: number) => (cols2[i].length && cols2[i - 1].length ? left(i) - left(i - 1) - width(i - 1) : 120);
+  const xs: number[] = [];
+  cols2.forEach((_, i) => { xs[i] = i === 0 ? x0 : xs[i - 1] + width(i - 1) + Math.max(gapNow(i), 90 + 22 * crossing(i - 1)); });
+  // y: a few sweeps towards the middle of each card's neighbours, then no overlaps.
+  const y = new Map([...auto].map(([id, a]) => [id, a.y]));
+  const centre = (id: string) => y.get(id)! + auto.get(id)!.h / 2;
+  const top0 = Math.min(...[...auto.values()].map((a) => a.y));
+  const GAP = 28;
+  for (let sweep = 0; sweep < 8; sweep++) {
+    const order = sweep % 2 ? [...cols2.keys()].reverse() : [...cols2.keys()];
+    for (const i of order) {
+      const want = cols2[i].map((id) => {
+        const n = near.get(id) ?? [];
+        return { id, c: n.length ? n.reduce((s, m) => s + centre(m), 0) / n.length : centre(id) };
+      }).sort((a, b) => a.c - b.c);
+      cols2[i] = want.map((w) => w.id);
+      let floor = top0;
+      for (const w of want) {
+        const h = auto.get(w.id)!.h;
+        const at = Math.max(floor, w.c - h / 2);
+        y.set(w.id, at);
+        floor = at + h + GAP;
+      }
+    }
+  }
+  // A long arrow (over a column) must not run through the cards of the
+  // columns it crosses: those cards go below it, and their column restacks.
+  for (const e of edges) {
+    const ca = colOf.get(e.from), cb = colOf.get(e.to);
+    if (ca === undefined || cb === undefined || Math.abs(ca - cb) < 2) continue;
+    const line = Math.max(centre(e.from), centre(e.to));
+    for (let i = Math.min(ca, cb) + 1; i < Math.max(ca, cb); i++) {
+      let floor = -Infinity;
+      for (const id of cols2[i]) {
+        const top = y.get(id)!, h = auto.get(id)!.h;
+        if (top < line + 36 && top + h > Math.min(centre(e.from), centre(e.to)) - 36) y.set(id, Math.max(line + 36, floor));
+        floor = y.get(id)! + h + GAP;
+      }
+    }
+  }
+  // No empty band on top: the highest card starts where the diagram did.
+  const lift = Math.min(...[...y.values()]) - top0;
+  if (lift > 0) for (const [id, v] of y) y.set(id, v - lift);
+  const nodes: Record<string, Offset> = {};
+  cols2.forEach((c, i) => c.forEach((id) => {
+    const a = auto.get(id)!;
+    const o = { x: Math.round(xs[i] - a.x), y: Math.round(y.get(id)! - a.y) };
+    if (o.x || o.y) nodes[id] = o;
+  }));
+  saveLayout(key, nodes);
+}
+
+/** The two buttons every diagram has. */
+function layoutBar(key: string, spread: () => void): HTMLElement {
+  const bar = el("div", "bar layout-bar");
+  bar.appendChild(button("Spread out", "Rearrange the cards so the arrows cross less and nothing overlaps — kept, like a layout you dragged", () => { spread(); renderMain(); }, "quiet"));
+  const reset = button("Reset layout", "Back to the automatic layout", () => { saveLayout(key, null); renderMain(); }, "quiet");
+  if (!Object.keys(layoutOf(key)).length) reset.disabled = true;
+  bar.appendChild(reset);
+  bar.appendChild(el("span", "muted layout-hint", "drag a card to move it — it stays where you leave it"));
+  return bar;
 }
 
 function highlight(svg: SVGSVGElement, id: string | undefined): void {

@@ -100,6 +100,8 @@ says what the agent wants you to notice ("read, not used"). Models the lens
 does not name are not drawn — the graph is the task's, not the project's.
 
 Hover a model to light up its arrows; click it to go to its tile. **Spacing**
-pulls the columns apart.
+pulls the columns apart. Drag a model to place it yourself; **Spread out** and
+**Reset layout** work as in [the logical layout](commits.md), and the graph
+stays as you left it.
 
 ![The dbt lineage graph of a made-up project, the tree hidden: stg_orders, stg_payments and stg_refunds feed int_order_payments; it feeds int_customer_orders and fct_orders, then dim_customers and customer_ltv. The arrow from stg_refunds is labelled "read, not used".](img/lineage.png)

@@ -342,6 +342,12 @@ details.group > summary .chip.link { margin-left: auto; }
 .lnode.sel { box-shadow: 0 0 0 2px var(--vscode-focusBorder); }
 .lnode-title { font-weight: 600; overflow-wrap: anywhere; }
 .lineage-loose .lnode { display: inline-block; margin: 2px 4px; }
+.flow-cols .tile.change, .lnode { touch-action: none; }
+.tile.change.moved, .lnode.moved { box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder) 45%, transparent); }
+.tile.change.dragging, .lnode.dragging { z-index: 5; opacity: .92; cursor: grabbing; user-select: none; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+body.drag-layout, body.drag-layout * { user-select: none !important; cursor: grabbing !important; }
+.layout-bar { gap: 6px; align-items: center; margin: 2px 0 4px; }
+.layout-hint { font-size: .85em; }
 
 /* Done comments: history behind a toggle, quiet (his ask, 2026-12-14). */
 .c-history > summary { cursor: pointer; font-size: .85em; color: var(--muted); padding: 2px 0; }

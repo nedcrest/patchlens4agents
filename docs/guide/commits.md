@@ -51,6 +51,14 @@ Two layouts, at the top right of every commit view:
   left to right: the helper first, then what builds on it, then the test.
   **Spacing** pulls the columns apart; hover a change to light up its arrows.
 
+**Your own layout.** Drag a card to move it; the arrows follow, and it stays
+where you leave it — after reopening the lens or restarting VS Code too (it is
+kept beside the lens, in `lens/layout.json`). **Spread out** rearranges the
+cards for you: each column ordered so the arrows cross less, more room where
+many arrows pass, cards moved out of the way of a long arrow — then you can
+drag on from there. **Reset layout** goes back to the automatic one. Each
+diagram keeps its own.
+
 ![The Pre-commit view in the logical layout, the tree hidden: discount_rate on the left, apply_discount in the middle with an arrow "uses" to it, the test on the right with an arrow "through Cart.total".](img/logical.png)
 
 The arrows are what the agent wrote (`uses` on each change); a change with no

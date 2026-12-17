@@ -22,6 +22,7 @@ import type { ApprovalState, CommitView, Stages, ToHost, ToTab, Touched, ViewCom
 import { addApproval, INDEX_KIND, judge, readApprovals, textHash } from "./approvals";
 import { addInput, readInputs, replyInput, resolveInput } from "./inputs";
 import { openPr } from "./prstate";
+import { cleanOffsets, LAYOUT_FILE, readLayouts, writeLayout } from "./layout";
 import { missingWhys, parseNote, readNotes, driftAcross, type CommitNote, type ReadNote } from "./commits";
 import { branchOfTask, commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges } from "./git";
 import { renderUnified } from "./diffhtml";
@@ -71,6 +72,8 @@ export class LensPanel {
    *  pre-commit file, the PR text, an approval: redraw its tab, if open, once
    *  the agent has finished writing (several events, a half-written file). */
   static reloadIfOpen(uri: vscode.Uri): void {
+    // The tab wrote it itself, right after he moved a card: nothing to redraw.
+    if (path.basename(uri.fsPath) === LAYOUT_FILE) return;
     // The lens file itself: its own tab only. Anything else in the folder (a
     // note, an approval, git): every tab of that folder — two lenses of one
     // task used to leave the second one never redrawn (third audit, U4).
@@ -166,6 +169,7 @@ export class LensPanel {
     view.lineage = await readLineage(this.base, lineageTiles(this.lens)).catch(() => undefined);
     view.commits = await this.commits(this.lens).catch(() => []);
     view.inputs = await readInputs(this.lensDir);
+    view.layouts = await readLayouts(this.lensDir);
     void this.watchGit();
     view.stages = await this.stages(this.lens, view.commits, gen).catch(() => ({ push: { state: "none" as const, why: "", target: "", commits: [] } }));
     this.post({ type: "lens", lens: view, gen });
@@ -459,6 +463,13 @@ export class LensPanel {
         if (!m.text.trim()) return;
         await replyInput(this.lensDir, m.id, m.text.trim());
         return this.load();
+      }
+      case "layout": {
+        // From the tab: a key and numbers only, cleaned before they are written.
+        if (typeof m.key !== "string" || !m.key || m.key.length > 300) return;
+        const nodes = m.nodes === null ? null : cleanOffsets(m.nodes) ?? null;
+        await writeLayout(this.lensDir, m.key, nodes);
+        return;   // the tab already shows it; no redraw
       }
       case "resolve": {
         await resolveInput(this.lensDir, m.id);
