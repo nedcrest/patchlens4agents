@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 — 2026-12-17
 
 - `lens/layout.json` and `lens/pr.json` are no longer taken for lenses:
   `patchlens check` failed after the first drag of a card or after
