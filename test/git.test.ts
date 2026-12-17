@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { branchOfTask, commitChanges, parseDiff, taskCommits, taskOfBranch } from "../src/git";
+import { branchOfTask, commitChanges, looseLines, parseDiff, taskCommits, taskOfBranch } from "../src/git";
 
 function repo(): { dir: string; commit: (msg: string) => string; g: (...a: string[]) => string } {
   const dir = mkdtempSync(path.join(tmpdir(), "patchlens-git-"));
@@ -179,4 +179,19 @@ test("a revision is never read as an option: --output=… writes nothing (S1)", 
   await commitChanges(repo, `--output=${target}`).catch(() => undefined);
   await fileDiffText(repo, `--output=${target}`, "x.py");
   assert.equal(ex(target), false);
+});
+
+test("looseLines: a file-level change's lines — outside every block, staged or committed (his report, 2026-12-17)", async () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "patchlens-loose-"));
+  const g = (...a: string[]) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+  g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t");
+  writeFileSync(path.join(repo, "m.py"), "import a\n\n\ndef f():\n    return 1\n");
+  g("add", "-A"); g("commit", "-qm", "base");
+  const now = "import a, b\n\n\ndef f():\n    return 2\n";
+  writeFileSync(path.join(repo, "m.py"), now);
+  g("add", "m.py");
+  assert.deepEqual(await looseLines(repo, "staged", "m.py", now), [{ start: 1, end: 1 }]);   // the import, not f's body
+  g("commit", "-qm", "two");
+  const sha = g("rev-parse", "HEAD").stdout.trim();
+  assert.deepEqual(await looseLines(repo, sha, "m.py", now), [{ start: 1, end: 1 }]);
 });

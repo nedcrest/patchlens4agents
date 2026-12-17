@@ -305,6 +305,22 @@ export async function fileDiffText(repo: string, sha: string, file: string, cont
   return (await gitOk(repo, args)) ?? "";
 }
 
+/**
+ * The lines of a file-level change — the hunks of a commit (or the staging)
+ * outside every named block of the file as it is now — 1-based, so "Open in
+ * editor" on such a card shows them: it had no symbol and no lines, and
+ * opened the file unmarked (his report, 2026-12-17).
+ */
+export async function looseLines(repo: string, sha: string, file: string, text: string): Promise<{ start: number; end: number }[]> {
+  const diff = parseDiff(await fileDiffText(repo, sha, file, 0))[0];
+  if (!diff) return [];
+  const nodes = outline(text, langOf(file));
+  const last = Math.max(1, text.split(/\r?\n/).length);
+  return diff.hunks
+    .map((h) => ({ start: Math.min(last, Math.max(1, h.newStart)), end: Math.min(last, Math.max(1, h.newStart + Math.max(1, h.newLines) - 1)) }))
+    .filter((r) => !innermost(nodes, r.start, r.end));
+}
+
 /** The HEAD of a repository with no commit yet. */
 export const UNBORN = "unborn";
 

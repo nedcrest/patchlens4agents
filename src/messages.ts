@@ -99,7 +99,10 @@ export type ToHost =
   | { type: "outline"; path: string; gen: number }
   /** `symbol`: a change's symbol — found in the file as it is now, before the
    *  lines (which are the commit's, and may have moved). */
-  | { type: "openAt"; path: string; line?: number; end?: number; symbol?: string }
+  | { type: "openAt"; path: string; line?: number; end?: number; symbol?: string;
+      /** A file-level change (no symbol): its commit ("staged" for the
+       *  pre-commit) and repository, so the host finds its changed lines. */
+      sha?: string; repo?: string; rel?: string }
   | { type: "commit"; repo: string; sha: string; gen: number }
   /** `gen`: the drawing he approved from — the host refuses if anything moved since. */
   | { type: "approve"; kind: "commit" | "push" | "pr"; gen: number }

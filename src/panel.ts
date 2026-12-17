@@ -24,7 +24,7 @@ import { addInput, readInputs, replyInput, resolveInput } from "./inputs";
 import { openPr } from "./prstate";
 import { cleanOffsets, LAYOUT_FILE, readLayouts, writeLayout } from "./layout";
 import { missingWhys, parseNote, readNotes, driftAcross, type CommitNote, type ReadNote } from "./commits";
-import { branchOfTask, commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges } from "./git";
+import { branchOfTask, commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, localOnly, looseLines, pushTarget, reposOf, stagedChanges } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
@@ -450,7 +450,8 @@ export class LensPanel {
         this.post({ type: "outline", gen: m.gen, path: m.path, nodes: r.nodes, via: r.via });
         return;
       }
-      case "openAt": return this.openAt(m.path, m.line, m.end, typeof m.symbol === "string" ? m.symbol : undefined);
+      case "openAt": return this.openAt(m.path, m.line, m.end, typeof m.symbol === "string" ? m.symbol : undefined,
+        typeof m.sha === "string" && typeof m.repo === "string" && typeof m.rel === "string" ? { sha: m.sha, repo: m.repo, rel: m.rel } : undefined);
       case "commit": return m.sha === "staged" ? this.sendStaged(m.gen) : this.sendCommit(m.repo, m.sha, m.gen);
       case "approve": return this.approve(m.kind, m.gen);
       case "reject": return this.reject(m.kind, m.gen, m.reason);
@@ -540,7 +541,7 @@ export class LensPanel {
   /** Open a file from the tree or a change card: at the symbol as the file
    *  is now when one is named (a pre-commit card has no lines; a commit's
    *  lines may have moved since), else at the lines given. */
-  private async openAt(rel: string, line?: number, end?: number, symbol?: string): Promise<void> {
+  private async openAt(rel: string, line?: number, end?: number, symbol?: string, change?: { sha: string; repo: string; rel: string }): Promise<void> {
     const abs = inside(this.base, rel);
     if (!abs) return;   // the webview only ever sends paths from the tree, which are inside
     let doc: vscode.TextDocument;
@@ -554,7 +555,25 @@ export class LensPanel {
       const at = await locate({ id: "", title: "", summary: "", path: rel, symbol, status: "context", links: [], tags: [], tiles: [] } satisfies Tile, this.base);
       if ("block" in at && at.block) { line = at.block.start; end = at.block.end; }
     }
+    // A file-level change: its changed lines outside every block, from git —
+    // the commit's, or the staging. Only a commit of this lens, only a
+    // repository of it (the tab's values are not trusted as git arguments).
+    let ranges: vscode.Range[] = [];
+    if (!symbol && change && this.lens) {
+      const known = change.sha === "staged" || this.commitList.some((c) => c.sha === change.sha);
+      const repo = (await reposOf(this.base, this.lens.repos)).find((r) => r.name === change.repo);
+      if (known && repo) {
+        const loose = await looseLines(repo.dir, change.sha, change.rel, doc.getText()).catch(() => []);
+        ranges = loose.map((r) => new vscode.Range(r.start - 1, 0, r.end - 1, doc.lineAt(Math.min(r.end - 1, doc.lineCount - 1)).text.length));
+      }
+    }
     const editor = await showOnce(doc, true);
+    if (ranges.length) {
+      editor.selection = new vscode.Selection(ranges[0].start, ranges[0].start);
+      editor.revealRange(ranges[0], vscode.TextEditorRevealType.InCenter);
+      this.highlight(editor, ranges);
+      return;
+    }
     if (line === undefined) return;
     const last = Math.min(end ?? line, doc.lineCount - 1);
     const range = new vscode.Range(line, 0, last, doc.lineAt(last).text.length);
@@ -563,9 +582,9 @@ export class LensPanel {
     this.highlight(editor, range);
   }
 
-  private highlight(editor: vscode.TextEditor, range: vscode.Range): void {
+  private highlight(editor: vscode.TextEditor, range: vscode.Range | vscode.Range[]): void {
     if (this.lastEditor && this.lastEditor !== editor) this.lastEditor.setDecorations(this.highlightDeco, []);
-    editor.setDecorations(this.highlightDeco, [range]);
+    editor.setDecorations(this.highlightDeco, Array.isArray(range) ? range : [range]);
     this.lastEditor = editor;
   }
 
