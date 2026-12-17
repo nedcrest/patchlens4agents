@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseLens, parseRange } from "../src/lens";
+import { isLensFile, parseLens, parseRange } from "../src/lens";
 
 test("ranges: object, 'a-b', single line, junk", () => {
   assert.deepEqual(parseRange({ start: 3, end: 9 }), { start: 3, end: 9 });
@@ -94,4 +94,9 @@ test("lang: the prose language is read, blank means default", () => {
   assert.equal(parseLens(JSON.stringify({ ...base, lang: "" })).lang, undefined);
   assert.equal(parseLens(JSON.stringify(base)).lang, undefined);
   assert.deepEqual(parseLens(JSON.stringify({ ...base, lang: "uk" })).problems, []);
+});
+
+test("the files the tab and the CLI keep beside a lens are not lenses (docs audit, 0.2.1)", () => {
+  for (const f of ["layout.json", "pr.json", "precommit.yaml"]) assert.equal(isLensFile(f), false, f);
+  for (const f of ["analysis.yaml", "lens.json", "plan.yml"]) assert.equal(isLensFile(f), true, f);
 });

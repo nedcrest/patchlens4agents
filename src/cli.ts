@@ -359,7 +359,10 @@ async function lensDirFor(args: Args): Promise<string | undefined> {
 }
 
 async function loadLensIn(dir: string): Promise<{ lens: Lens; base: string } | undefined> {
-  const file = (await fs.readdir(dir).catch(() => [] as string[])).filter(isLensFile).map((f) => path.join(dir, f))[0];
+  // In a stable order, analysis.* first: readdir's order is the disk's.
+  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter(isLensFile)
+    .sort((a, b) => Number(!/^analysis\./.test(a)) - Number(!/^analysis\./.test(b)) || a.localeCompare(b));
+  const file = names.map((f) => path.join(dir, f))[0];
   if (!file) return undefined;
   return { lens: parseLens(await fs.readFile(file, "utf8"), file), base: baseOfLens(file) };
 }

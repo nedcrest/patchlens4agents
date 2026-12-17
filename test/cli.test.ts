@@ -660,3 +660,12 @@ test("status after a push without -u, and the PR text before the push (fifth aud
   g("push", "-q", "origin", "HEAD");
   assert.deepEqual(st().repos[0].unpushed, []);
 });
+
+test("check passes with the tab's layout.json and the agent's pr.json beside the lens (docs audit)", () => {
+  const dir = layout(head + "      - { title: a, summary: s, path: repo/x.py, symbol: Loader }\n");
+  writeFileSync(path.join(dir, "layout.json"), JSON.stringify({ lineage: { m: { x: 1, y: 2 } } }));
+  writeFileSync(path.join(dir, "pr.json"), JSON.stringify({ url: "https://example.com/pull/1" }));
+  const r = run("check", dir);
+  assert.equal(r.status, 0, r.stdout);
+  assert.doesNotMatch(r.stdout, /layout\.json|pr\.json/);
+});

@@ -129,8 +129,10 @@ export function readLensText(text: string, file = "lens.json"): unknown {
   return raw;
 }
 
-/** Files beside a lens that are not lenses: the pre-commit view's data. */
-const NOT_LENSES = new Set(["precommit"]);
+/** Files beside a lens that are not lenses: the pre-commit view's data, the
+ *  diagram layout the tab keeps, the agent's record of an opened PR. Taken
+ *  for lenses, they failed `check` after his first drag (docs audit, 0.2.1). */
+const NOT_LENSES = new Set(["precommit", "layout", "pr"]);
 
 export const isLensFile = (name: string) =>
   /\.(json|ya?ml)$/i.test(name) && !NOT_LENSES.has(name.replace(/\.(json|ya?ml)$/i, "").toLowerCase());

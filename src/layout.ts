@@ -1,7 +1,8 @@
 // Where he put the cards of a diagram (idea 41): per diagram, each card's
 // offset from its automatic place, in lens/layout.json beside the lens — so
 // the layout survives reopening the lens and restarting VS Code, and goes
-// wherever the lens goes. Written only by the tab; agents leave it alone.
+// wherever the lens goes. Written by the tab; an agent may add an entry (a
+// nudge from the automatic place) and keeps the ones he set.
 //
 // No `vscode` import: shared by the extension and the tests.
 

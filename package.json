@@ -164,7 +164,7 @@
     },
     "jsonValidation": [
       {
-        "fileMatch": "**/.analysis/*/lens/*.json",
+        "fileMatch": ["**/.analysis/*/lens/*.json", "!**/.analysis/*/lens/layout.json", "!**/.analysis/*/lens/pr.json"],
         "url": "./schema/lens.schema.json"
       }
     ],
