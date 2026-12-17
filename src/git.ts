@@ -34,7 +34,15 @@ export async function isRepo(dir: string): Promise<boolean> {
 
 /** A Jira-style key at the start of a branch name: `SHOP-1234-split-pull` → `SHOP-1234`. */
 export function taskOfBranch(branch: string): string | undefined {
-  return /^(?:[\w.-]+\/)?([A-Z][A-Z0-9]+-\d+)/.exec(branch)?.[1];
+  // `SHOP-1234-x`, `feature/SHOP-77-x`, and a person's prefix in lower case:
+  // `alex/shop-5143/cart-split` → SHOP-5143. The key is a segment's start.
+  const m = /(?:^|\/)([A-Za-z][A-Za-z0-9]*-\d+)(?=$|[\/_.-])/.exec(branch);
+  return m && /[A-Za-z]{2}/.test(m[1]) ? m[1].toUpperCase() : undefined;
+}
+
+/** Whether a branch is this task's (case-insensitive key match). */
+export function branchOfTask(branch: string | undefined, task: string | undefined): boolean {
+  return !!branch && !!task && taskOfBranch(branch) === task.toUpperCase();
 }
 
 export async function currentBranch(repo: string): Promise<string | undefined> {

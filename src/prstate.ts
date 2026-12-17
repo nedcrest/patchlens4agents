@@ -49,6 +49,8 @@ const ghRun: GhRun = (args, cwd) => new Promise((resolve) => {
 const cache = new Map<string, { at: number; v: OpenPr | undefined }>();
 const TTL = 60_000;
 
+/** `branch`: the task's own branch, or "" when the repository stands on
+ *  another one — then only the lens's own record (pr.json) counts. */
 export async function openPr(lensDir: string, repoDir: string, branch: string, run: GhRun = ghRun, now = Date.now()): Promise<OpenPr | undefined> {
   if (branch && branch !== "HEAD") {
     const key = `${repoDir}\0${branch}`;

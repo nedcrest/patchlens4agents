@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { commitChanges, parseDiff, taskCommits, taskOfBranch } from "../src/git";
+import { branchOfTask, commitChanges, parseDiff, taskCommits, taskOfBranch } from "../src/git";
 
 function repo(): { dir: string; commit: (msg: string) => string; g: (...a: string[]) => string } {
   const dir = mkdtempSync(path.join(tmpdir(), "patchlens-git-"));
@@ -20,6 +20,13 @@ test("branch names give the task", () => {
   assert.equal(taskOfBranch("SHOP-1234-split-weekly-pull"), "SHOP-1234");
   assert.equal(taskOfBranch("feature/SHOP-77-x"), "SHOP-77");
   assert.equal(taskOfBranch("master"), undefined);
+  // His branch names: a person's prefix, lower case (2026-12-17).
+  assert.equal(taskOfBranch("alex/shop-5143/cart-split-layer"), "SHOP-5143");
+  assert.equal(taskOfBranch("alex/SHOP-4479-dsr"), "SHOP-4479");
+  assert.equal(taskOfBranch("main"), undefined);
+  assert.equal(taskOfBranch("v-2"), undefined);                     // one letter is no task key
+  assert.equal(branchOfTask("alex/shop-5143/x", "SHOP-5143"), true);
+  assert.equal(branchOfTask("alex/shop-5143/x", "SHOP-4479"), false);
 });
 
 test("parseDiff: added, deleted, renamed, hunks with and without counts", () => {

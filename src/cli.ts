@@ -30,7 +30,7 @@ import { validLang } from "./lang";
 import { hisTurns, readInputs, updateInput, type Input } from "./inputs";
 import { buildNote, changeKey, driftAcross, missingWhys, noteText, parseNote, readNotes, type CommitNote } from "./commits";
 import { flowLayout } from "./flow";
-import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges, taskOfBranch } from "./git";
+import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultBase, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges, taskOfBranch, branchOfTask } from "./git";
 import { openPr, recordPr } from "./prstate";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
@@ -685,7 +685,10 @@ async function approved(args: Args): Promise<number> {
   // An open PR is past its approval: nothing to open, one message (idea 39).
   if (kind === "pr") {
     const repos = await reposOf(loaded.base, loaded.lens.repos);
-    const o = await openPr(dir, repos[0]?.dir ?? "", repos.length ? (await pushTarget(repos[0].dir)).branch : "");
+    const b = repos.length ? (await pushTarget(repos[0].dir)).branch : "";
+    // Only the task's own branch: another task's branch checked out in the
+    // same repository has another task's PR.
+    const o = await openPr(dir, repos[0]?.dir ?? "", branchOfTask(b, loaded.lens.task) ? b : "");
     // Only an open one blocks: after a merged or closed PR a new one may be
     // approved and opened (fifth audit, F4).
     if (o?.state === "open") {
@@ -819,10 +822,11 @@ async function status(args: Args): Promise<number> {
   const verdict = async (k: Stage) => { const v = await stageVerdict(dir, base, lens.repos, k); return { code: verdictCode(v), why: v.why }; };
   const commit = await verdict("commit");
   const push = local ? { code: 5, why: LOCAL_ONLY } : await verdict("push");
-  const seenPr = await openPr(dir, repos[0]?.dir ?? "", repoRows[0]?.branch ?? "");
+  const seenPr = await openPr(dir, repos[0]?.dir ?? "", branchOfTask(repoRows[0]?.branch, lens.task) ? repoRows[0].branch : "");
   const opened = seenPr?.state === "open" ? seenPr : undefined;
   const prText = existsSync(path.join(dir, "pr.md"));
   const pr = opened ? { code: 1, why: `already ${opened.state}: ${opened.url}`, opened }
+    : seenPr ? { code: 1, why: `${seenPr.state}: ${seenPr.url} — a new PR only if the task goes on`, opened: seenPr }
     : !prText ? { code: 1, why: "no PR text yet (patchlens pr-draft writes lens/pr.md)" }
     : await verdict("pr");
   const owed = (await readInputs(dir)).filter((x) => x.status === "open")

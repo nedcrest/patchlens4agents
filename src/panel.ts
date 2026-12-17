@@ -23,7 +23,7 @@ import { addApproval, INDEX_KIND, judge, readApprovals, textHash } from "./appro
 import { addInput, readInputs, replyInput, resolveInput } from "./inputs";
 import { openPr } from "./prstate";
 import { missingWhys, parseNote, readNotes, driftAcross, type CommitNote, type ReadNote } from "./commits";
-import { commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges } from "./git";
+import { branchOfTask, commitChanges, commitMessage, fileDiffText, headsOf, indexOf, lensCommits, localOnly, pushTarget, reposOf, stagedChanges } from "./git";
 import { renderUnified } from "./diffhtml";
 import { inside } from "./resolve/paths";
 
@@ -269,7 +269,9 @@ export class LensPanel {
     } catch { /* no PR text yet */ }
     // Already open on the remote: its own state, whatever moved since the
     // approval that opened it (idea 39).
-    const opened = await openPr(dir, repos[0]?.dir ?? "", repos.length ? target.branch : "");
+    // The PR of the task's own branch only: two lenses over one repository
+    // showed the PR of whatever branch was checked out (his report, 2026-12-17).
+    const opened = await openPr(dir, repos[0]?.dir ?? "", branchOfTask(target.branch, lens.task) ? target.branch : "");
     if (opened) stages.pr = { ...(stages.pr ?? { why: "", title: "", html: "", base: "" }), state: "none", opened };
     return stages;
   }
