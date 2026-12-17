@@ -669,3 +669,12 @@ test("check passes with the tab's layout.json and the agent's pr.json beside the
   assert.equal(r.status, 0, r.stdout);
   assert.doesNotMatch(r.stdout, /layout\.json|pr\.json/);
 });
+
+test("a task key in any case finds its folder; until alone passes the schema (docs audit)", () => {
+  const base = mkdtempSync(path.join(tmpdir(), "patchlens-case-"));
+  mkdirSync(path.join(base, ".analysis/shop-21-lower/lens"), { recursive: true });
+  writeFileSync(path.join(base, ".analysis/shop-21-lower/lens/analysis.yaml"), head.replace("title: t", "task: SHOP-21\ntitle: t\ngit: [{ until: abc1234 }]") + "      - { title: a, summary: s }\n");
+  assert.equal(run("where", "SHOP-21", "--root", path.join(base, ".analysis")).stdout.trim(), path.join(base, ".analysis/shop-21-lower/lens"));
+  const c = run("check", path.join(base, ".analysis/shop-21-lower"));
+  assert.doesNotMatch(c.stdout, /must have required property 'since'|schema/i);
+});

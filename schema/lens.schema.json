@@ -57,11 +57,12 @@
     },
     "git": {
       "type": "array",
-      "description": "Where the task's commits start, per repository, when the branch does not say (no upstream, or work on the default branch). Commits after 'since', up to 'until' when given, belong to the task.",
+      "description": "Where the task's commits start and end, per repository. 'since' when the branch does not say where they start (work on the default branch); 'until' alone on a task branch that goes on with other work. Commits after 'since', up to 'until', belong to the task.",
       "items": {
         "type": "object",
-        "required": [
-          "since"
+        "anyOf": [
+          { "required": ["since"] },
+          { "required": ["until"] }
         ],
         "additionalProperties": false,
         "properties": {

@@ -62,11 +62,12 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   patchlens wait --for commit|push|pr [--timeout 30m] [--json]
                                            block until he approves that stage, rejects it or comments
                                            (exit 0 approved, 4 comment or reply, 6 rejected — with his
-                                           reason, 3 timed out, 5 push with no remote: nothing to push);
+                                           reason, 3 timed out, 5 push with no remote: nothing to push,
+                                           2 no lens, or a precommit.yaml that does not read);
                                            run it in the background — it is a wake-up,
                                            not an approval: check with 'approved' after
   patchlens inputs [--all] [--json]        his comments in the lens (open ones); read them before each step
-  patchlens inputs reply <id> "…"          answer a comment; it stays open for him to reply (his reply wakes wait)
+  patchlens inputs reply <id> "…"          answer a comment (marked seen); his reply opens it again and wakes wait
   patchlens inputs seen|done <id> [--reply "…"]   mark one read, or settled, with the answer he will read under it
   patchlens pr-draft [--force]             write lens/pr.md from the lens and the notes: the PR text he will approve
   patchlens pr-opened <url>                record that you opened the PR: the tab shows it as open on the remote,
@@ -84,7 +85,8 @@ const USAGE = `patchlens — write and check lenses (PatchLens for Agents)
   --root <dir>    the .analysis folder to use (default: the nearest one up from here)
   --lens <dir>    the task folder (default: the branch name SHOP-1234-… in .analysis, else git config patchlens.lens)
 
-Exit code: 0 clean, 1 problems found, 2 usage error.`;
+Exit codes: check and commits — 0 clean, 1 problems found; approved and wait — as on their lines above;
+every command — 2 for a usage error or no lens found.`;
 
 async function main(argv: string[]): Promise<number> {
   const parsed = parseArgs(argv);
@@ -666,7 +668,7 @@ async function stageVerdict(dir: string, base: string, repos: string[], kind: St
 
 /**
  * `patchlens approved commit|push|pr`: whether he approved, in the lens,
- * exactly what is there now. Exit 0 approved, 1 not (or stale). There is no
+ * exactly what is there now. Exit 0 approved, 1 not yet, 5 local only, 6 rejected, 7 stale. There is no
  * `approve` command on purpose: only he approves, in the tab.
  */
 async function approved(args: Args): Promise<number> {
@@ -846,7 +848,9 @@ async function status(args: Args): Promise<number> {
   const next = ((): { run: string; why: string } => {
     if (owed.length) return { run: "patchlens inputs", why: `${owed.length} comment${owed.length === 1 ? "" : "s"} from him owed an answer — read, act or answer (inputs reply <id> "…"), before anything else` };
     if (pre.state === "broken") return { run: `edit ${path.join(dir, "precommit.yaml")}`, why: `precommit.yaml does not read cleanly (${pre.problem}) — fix it, then patchlens precommit` };
-    if (commit.code === 6) return { run: "rework, restage, patchlens precommit", why: `he rejected the commit: ${commit.why.replace(/^rejected: /, "")}` };
+    if (commit.code === 6) return { run: REWORK.commit, why: `he rejected the commit: ${commit.why.replace(/^rejected: /, "")}` };
+    if (push.code === 6) return { run: REWORK.push, why: `he rejected the push: ${push.why.replace(/^rejected: /, "")}` };
+    if (pr.code === 6) return { run: REWORK.pr, why: `he rejected the PR text: ${pr.why.replace(/^rejected: /, "")}` };
     if (staged && (pre.state === "none" || (pre.state === "ok" && pre.drift))) return { run: "patchlens precommit", why: pre.state === "none" ? "changes are staged and not described" : `what is staged is not what precommit.yaml describes (${pre.state === "ok" ? pre.drift : ""})` };
     if (pre.state === "ok" && staged && pre.missing) return { run: `write the whys in ${path.join(dir, "precommit.yaml")}`, why: `${pre.missing} why${pre.missing === 1 ? "" : "s"} missing` };
     if (pre.state === "ok" && staged) return commit.code === 0
@@ -976,12 +980,20 @@ function wokeComment(fresh: Input[]): number {
   return woke(4, { event: "comment", comments: items, next: `patchlens inputs reply ${fresh[0].id} "…"   (or done ${fresh[0].id} --reply "…" when settled), then wait again` }, lines);
 }
 
+/** What reworking means per stage: a rejected push is fixed by a new commit
+ *  (with its own pre-commit approval) — rewriting pr.md never changed it and
+ *  every wait said "rejected" again (docs audit). */
+const REWORK: Record<Stage, string> = {
+  commit: "restage, or change the whys, and rerun patchlens precommit",
+  push: "make the change as a new commit (it gets its own pre-commit approval), then ask for the push again",
+  pr: "rewrite lens/pr.md",
+};
+
 function wokeRejected(kind: Stage, reason: string): number {
   const lines = [`REJECTED ${kind} — he said no: ${reason}`,
     `Do not ${kind === "pr" ? "open the PR" : kind}. Read his reason and his comments (patchlens inputs), rework, ` +
-    (kind === "commit" ? "restage and rerun patchlens precommit" : "rewrite lens/pr.md") +
-    `, tell him what changed, and start wait again: only a new approval lifts it.`];
-  return woke(6, { event: "rejected", stage: kind, reason, next: kind === "commit" ? "rework, restage, patchlens precommit, then wait again" : "rewrite lens/pr.md, then wait again" }, lines);
+    REWORK[kind] + `, tell him what changed, and start wait again: only a new approval lifts it.`];
+  return woke(6, { event: "rejected", stage: kind, reason, next: `${REWORK[kind]}, then wait again` }, lines);
 }
 
 const LOCAL_ONLY = "nothing to push — no repository of this lens has a remote";
@@ -1119,7 +1131,9 @@ function analysisRoot(args: Args, from = "."): string | undefined {
 
 async function taskFolder(root: string, task: string): Promise<string | undefined> {
   const names = await fs.readdir(root).catch(() => [] as string[]);
-  const hit = names.find((n) => (n === task || n.startsWith(task + "-")) && isDirSync(path.join(root, n)));
+  // Keys in any case: a branch `name/shop-12/x` gives SHOP-12, a folder may be `shop-12-x`.
+  const t = task.toLowerCase();
+  const hit = names.find((n) => (n.toLowerCase() === t || n.toLowerCase().startsWith(t + "-")) && isDirSync(path.join(root, n)));
   return hit ? path.join(root, hit) : undefined;
 }
 

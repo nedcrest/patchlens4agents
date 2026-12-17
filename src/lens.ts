@@ -46,7 +46,7 @@ export interface RawLens {
   repos?: string[];
   extract?: string;
   groups: RawGroup[];
-  git?: { repo?: string; since: string; until?: string }[];
+  git?: { repo?: string; since?: string; until?: string }[];
 }
 
 /** Lines, 1-based inclusive — the way people and agents count them. */

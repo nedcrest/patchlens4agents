@@ -121,7 +121,7 @@ export async function taskCommits(repo: string, since?: string, until?: string):
 export async function lensCommits(repo: string, task: string | undefined, since: string | undefined, until?: string): Promise<CommitInfo[]> {
   if (since) return taskCommits(repo, since, until);
   const branch = await currentBranch(repo);
-  if (!task || !branch || taskOfBranch(branch) !== task) return [];
+  if (!task || !branch || taskOfBranch(branch) !== task.toUpperCase()) return [];
   return taskCommits(repo, undefined, until);
 }
 
