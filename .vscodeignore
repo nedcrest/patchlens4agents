@@ -5,6 +5,7 @@
 !dist/build.json
 !media/*.css
 !media/*.svg
+!media/icon.png
 !schema/**
 !skill/**
 !package.json

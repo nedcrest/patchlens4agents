@@ -4,6 +4,13 @@
   "description": "See what your AI coding agent (Claude Code or any skill-reading agent) read, proposes and changed, as tiles in a VS Code tab, and approve every commit, push and pull request first.",
   "version": "0.2.2",
   "publisher": "nedcrest",
+  "icon": "media/icon.png",
+  "preview": true,
+  "pricing": "Free",
+  "galleryBanner": {
+    "color": "#1e2634",
+    "theme": "dark"
+  },
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
