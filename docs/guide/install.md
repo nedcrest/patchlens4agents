@@ -125,10 +125,16 @@ shown inside a tile; the rest is behind **Open in editor**.
 
 ## After an update
 
-When PatchLens is reinstalled, the files on disk change but the open window
-keeps running the old build until it reloads. PatchLens notices within a few
-seconds: a yellow strip across every lens tab, and a notification, both with
-**Reload Window**. Until you reload, **Approve** refuses — an approval from the
-old build might not match what the new `patchlens` command checks.
+From the Marketplace or Open VSX, VS Code updates PatchLens by itself and asks
+to restart extensions or reload the window. Until then the window, and the
+`patchlens` command with it, keep running the old version together — the
+command points at the extension folder the window loaded. On the next start
+both move to the new version at once.
+
+From source, `npm run install-local` replaces the files on disk, but the open
+window keeps running the old build until it reloads. PatchLens notices within a
+few seconds: a yellow strip across every lens tab, and a notification, both
+with **Reload Window**. Until you reload, **Approve** refuses — an approval
+from the old build might not match what the new `patchlens` command checks.
 
 ![A lens tab with a yellow strip across the top: "A newer PatchLens is installed (5f2c9e1d7a); this window still runs 60d778240d. Approve after reloading", with a Reload Window button.](img/skew.png)

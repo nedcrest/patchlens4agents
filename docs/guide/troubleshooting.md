@@ -1,7 +1,19 @@
 # If something goes wrong
 
+**The agent says `patchlens: command not found`.** The command is not
+installed, or its folder is not on the PATH of the agent's shell. Run
+**PatchLens: Install the patchlens Command and the Skill** from the command
+palette; if it says `~/.local/bin is not on PATH`, add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell profile and start the
+agent from a new terminal.
+
+**The install command says a `patchlens` or the skill "is not PatchLens's own
+install, left as it is".** Something else is already there — most often your
+own link into a checkout of PatchLens. PatchLens never replaces it. Keep it, or
+delete it and run the command again to get the extension's own.
+
 **A yellow strip says a newer PatchLens is installed.** PatchLens was
-reinstalled and this window still runs the old build. Select **Reload
+reinstalled from source and this window still runs the old build. Select **Reload
 Window**; until then **Approve** refuses. See [After an
 update](install.md#after-an-update).
 

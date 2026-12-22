@@ -1,7 +1,8 @@
 # What an agent does: the skill and the CLI
 
 PatchLens does not drive an agent. An agent follows the **skill**
-(`skill/lens/SKILL.md` and its `references/`), and the skill tells it which
+(`skill/lens/SKILL.md` and its `references/`; the extension installs it in
+`~/.claude/skills/lens`), and the skill tells it which
 `patchlens` command to run when. This page is the short version — useful if
 you write your own agent's instructions, or want to know why an agent stopped.
 
