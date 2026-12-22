@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-22
 
 - The extension brings the agent's half with it: **PatchLens: Install the
   patchlens Command and the Skill** (offered once on first run) puts a
