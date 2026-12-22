@@ -2,13 +2,49 @@
 
 PatchLens has three parts: the **VS Code extension** you look at, the
 **`patchlens` command** an agent runs, and the **skill** — the instructions
-an agent follows. All three come from this repository.
+an agent follows. The extension carries the other two.
 
 ## Install
 
-You need Node.js 20 or newer, git, and VS Code with its `code` command on your
-PATH (in VS Code: **Shell Command: Install 'code' command in PATH** on macOS;
-on Linux and Windows the installer adds it).
+You need Node.js 20 or newer on your PATH (the `patchlens` command runs on it)
+and git.
+
+1. In VS Code's Extensions view, search **PatchLens** and install **PatchLens
+   for Agents**. VS Code installs it from the Visual Studio Marketplace;
+   Cursor, VSCodium and Windsurf from Open VSX.
+2. The first time it runs it asks: *install the `patchlens` command and the
+   lens skill, so your agent can write lenses?* **Install** puts:
+   - `~/.local/bin/patchlens` — a small script that runs the CLI inside the
+     installed extension;
+   - `~/.claude/skills/lens` — the skill, where Claude Code reads skills.
+
+   **Not now** — run **PatchLens: Install the patchlens Command and the
+   Skill** from the command palette whenever you like.
+3. If it says `~/.local/bin is not on PATH`, add it in your shell profile
+   (`export PATH="$HOME/.local/bin:$PATH"`) and open a new terminal. Then:
+
+```bash
+patchlens --version
+```
+
+Both follow the extension: after an update, the next VS Code start points
+`patchlens` at the new version and refreshes the skill. An approval records
+the build of the tab that gave it, so the command and the tab must be one
+build — this keeps them so. A `patchlens` or a skill that the extension did
+not write (yours, or a link into a checkout) is never replaced; the command
+says so and leaves it.
+
+Another agent: point it at `~/.claude/skills/lens/SKILL.md` — it is plain
+Markdown, and everything it asks for is a `patchlens` command.
+
+Built and used on Linux. On macOS it should work the same; on Windows the
+command is installed as `patchlens.cmd`, untested.
+
+## From source
+
+For working on PatchLens itself. You also need VS Code's `code` command on
+your PATH (in VS Code: **Shell Command: Install 'code' command in PATH** on
+macOS; on Linux and Windows the installer adds it).
 
 ```bash
 git clone https://github.com/nedcrest/patchlens4agents.git
@@ -19,9 +55,8 @@ npm run install-local
 
 `install-local` packages the extension, installs it into VS Code, and checks
 that the extension and the `patchlens` command (`dist/patchlens.js`) carry the
-same build id. Run it again after every update, then reload the VS Code window:
-an approval records the build of the tab that gave it, and a command on another
-build disagrees with it.
+same build id. Run it again after every change, then reload the VS Code
+window.
 
 `install-local` looks for the installed extension in `~/.vscode/extensions`.
 With VS Code Insiders, VSCodium, or a custom extensions folder it says "build
@@ -29,8 +64,8 @@ mismatch … not found at …" although the install worked: point it at your
 folder with `VSCODE_EXTENSIONS=~/.vscode-insiders/extensions npm run
 install-local` (or `~/.vscode-oss/extensions` for VSCodium).
 
-Then put the command where an agent's shell finds it, and the skill where your
-agent reads skills from. For Claude Code:
+Then link the command and the skill to the checkout, so they follow your
+builds (the extension's install command leaves these links alone):
 
 ```bash
 mkdir -p ~/.local/bin ~/.claude/skills        # ~/.local/bin must be on your PATH
@@ -38,9 +73,6 @@ ln -s "$PWD/dist/patchlens.js" ~/.local/bin/patchlens
 ln -s "$PWD/skill/lens" ~/.claude/skills/lens
 patchlens --version
 ```
-
-Another agent: point it at `skill/lens/SKILL.md` — it is plain Markdown, and
-everything it asks for is a `patchlens` command.
 
 ## Where lenses live
 

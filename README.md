@@ -62,7 +62,16 @@ your colleagues' code.
 
 ## Install
 
-From source. Built and used on Linux; other systems are untested:
+1. Install **PatchLens for Agents** from the Extensions view: search
+   "PatchLens". VS Code takes it from the Visual Studio Marketplace; Cursor,
+   VSCodium and Windsurf from Open VSX.
+2. On first run it offers to install the agent's half — the `patchlens`
+   command (in `~/.local/bin`) and the skill (in `~/.claude/skills/lens`, where
+   Claude Code reads skills). Later: **PatchLens: Install the patchlens Command
+   and the Skill** in the command palette. Both follow every update of the
+   extension. Node.js 20 or newer must be on your PATH.
+
+From source, for working on PatchLens itself:
 
 ```bash
 npm install
@@ -72,12 +81,13 @@ ln -s "$PWD/dist/patchlens.js" ~/.local/bin/patchlens   # the CLI for agents (~/
 ln -s "$PWD/skill/lens" ~/.claude/skills/lens            # the skill, for Claude Code
 ```
 
-Details, and what to do when there is no `.analysis` folder yet:
-[Install and first run](docs/guide/install.md).
+Built and used on Linux; macOS and Windows are untested. Details, and what to
+do when there is no `.analysis` folder yet: [Install and first
+run](docs/guide/install.md).
 
 ## Status
 
-Used daily by its author since early December 2026. Not on the Marketplace yet.
+Used daily by its author since early December 2026; a preview (0.x).
 Symbols are found without a language server in Python, SQL / Jinja / dbt,
 Kotlin and other brace languages, Rust, YAML, TOML, HTML templates and
 Markdown; where VS Code has a language server, it is asked first.
