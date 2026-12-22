@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- The extension brings the agent's half with it: **PatchLens: Install the
+  patchlens Command and the Skill** (offered once on first run) puts a
+  `patchlens` script in `~/.local/bin` that runs the installed extension's
+  CLI, and copies the skill to `~/.claude/skills/lens`. Both follow every
+  update, so the CLI is always the extension's build. A `patchlens` or a
+  skill that is not this install's own (a link into a checkout) is left
+  alone.
+- A lens made by the installed CLI points its schema line at the published
+  schema, not at an extension folder the next update removes.
+- "Open in editor" on a file-level change (an import, a top-level line)
+  opens on its lines, highlighted.
+
 ## 0.2.2 — 2026-12-17
 
 - `lens/layout.json` and `lens/pr.json` are no longer taken for lenses:

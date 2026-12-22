@@ -34,6 +34,7 @@ import { commitChanges, commitMessage, currentBranch, DEFAULT_BRANCHES, defaultB
 import { openPr, recordPr } from "./prstate";
 import { baseOfLens } from "./resolve/paths";
 import { resolveInText, tileFile } from "./resolve/resolve";
+import { schemaRef } from "./setup";
 
 const tty = process.stdout.isTTY;
 const paint = (code: string) => (s: string) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
@@ -1189,7 +1190,7 @@ async function init(args: Args): Promise<number> {
   const file = path.join(folder, "lens", "analysis.yaml");
   if (existsSync(file)) { console.error(`already there: ${file}`); return 1; }
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const schemaPath = path.resolve(__dirname, "..", "schema", "lens.schema.json");
+  const schemaPath = schemaRef(__dirname);
   const title = typeof args.title === "string" ? args.title : slug.replace(/-/g, " ");
   const agent = typeof args.agent === "string" ? args.agent : "";
   // The prose language: asked for, else the user's standing choice in git config.

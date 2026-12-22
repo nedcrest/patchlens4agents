@@ -129,6 +129,11 @@
         "command": "patchlens.choosePlace",
         "title": "Choose Where New Lenses Go",
         "category": "PatchLens"
+      },
+      {
+        "command": "patchlens.installAgentTools",
+        "title": "Install the patchlens Command and the Skill",
+        "category": "PatchLens"
       }
     ],
     "menus": {
@@ -164,7 +169,11 @@
     },
     "jsonValidation": [
       {
-        "fileMatch": ["**/.analysis/*/lens/*.json", "!**/.analysis/*/lens/layout.json", "!**/.analysis/*/lens/pr.json"],
+        "fileMatch": [
+          "**/.analysis/*/lens/*.json",
+          "!**/.analysis/*/lens/layout.json",
+          "!**/.analysis/*/lens/pr.json"
+        ],
         "url": "./schema/lens.schema.json"
       }
     ],

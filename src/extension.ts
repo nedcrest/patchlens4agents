@@ -15,6 +15,8 @@ import { BUILD } from "./build";
 import { readPlace, writePlace, type Place } from "./place";
 import { readFileSync } from "node:fs";
 import { LANGS, readLang, readLangOrUnknown, validLang, writeLang } from "./lang";
+import { binDir, binOnPath, cliFile, installCli, installSkill, onPath, refreshInstalled, skillDir, type Outcome, type SetupPaths } from "./setup";
+import { homedir } from "node:os";
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const lenses = new LensesView();
@@ -135,6 +137,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void rewatch()),
     vscode.commands.registerCommand("patchlens.choosePlace", () => choosePlace(true)),
+    vscode.commands.registerCommand("patchlens.installAgentTools", () => installAgentTools(ctx)),
   );
 
   /** One store, git config: the setting and the side panel both write it, and
@@ -156,10 +159,55 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     const cfg = vscode.workspace.getConfiguration("patchlens");
     if ((cfg.get<string>("lensLanguage") ?? "") !== now) await cfg.update("lensLanguage", now || undefined, vscode.ConfigurationTarget.Global);
   });
+  // An update moved the extension's folder: point our `patchlens` and skill at it.
+  try { refreshInstalled(setupPaths(ctx), version(ctx)); } catch { /* a read-only home: the command says why */ }
   // First run with no .analysis anywhere: ask once where new lenses go.
-  if (!(await analysisRoots()).length && !(await readPlace()) && !ctx.globalState.get<boolean>("placeAsked")) {
-    void choosePlace(false).then((picked) => { if (picked) void ctx.globalState.update("placeAsked", true); });
+  const placeAsked = !(await analysisRoots()).length && !(await readPlace()) && !ctx.globalState.get<boolean>("placeAsked")
+    ? choosePlace(false).then((picked) => { if (picked) void ctx.globalState.update("placeAsked", true); })
+    : Promise.resolve();
+  // No `patchlens` anywhere: offer to install it and the skill — after the
+  // place question, which would otherwise push this into the notification
+  // centre unseen (seen on a fresh profile, 2026-12-22). Asked again next
+  // start unless he answered.
+  if (!onPath(process.env.PATH, process.platform) && !ctx.globalState.get<boolean>("agentToolsAsked")) {
+    void placeAsked.then(() => vscode.window.showInformationMessage(
+      "PatchLens: install the `patchlens` command and the lens skill, so your agent can write lenses?",
+      "Install", "Not now",
+    )).then((pick) => {
+      if (pick) void ctx.globalState.update("agentToolsAsked", true);
+      if (pick === "Install") void installAgentTools(ctx);
+    });
   }
+}
+
+function setupPaths(ctx: vscode.ExtensionContext): SetupPaths {
+  return { ext: ctx.extensionPath, home: homedir(), platform: process.platform };
+}
+function version(ctx: vscode.ExtensionContext): string {
+  return String((ctx.extension.packageJSON as { version?: string }).version ?? "");
+}
+
+/**
+ * The agent's half — the `patchlens` command and the skill — ships inside the
+ * extension (IDEAS 10): the Marketplace installs nothing else. Files that are
+ * not ours (a symlink into a checkout) are left alone and named.
+ */
+async function installAgentTools(ctx: vscode.ExtensionContext): Promise<void> {
+  const p = setupPaths(ctx);
+  let cli: Outcome, skill: Outcome;
+  try { cli = installCli(p); skill = installSkill(p, version(ctx)); }
+  catch (e) { void vscode.window.showErrorMessage(`PatchLens: could not install: ${e instanceof Error ? e.message : e}`); return; }
+  const home = homedir();
+  const short = (f: string) => (f.startsWith(home + path.sep) ? "~" + f.slice(home.length) : f);
+  const say = (what: string, where: string, o: Outcome) =>
+    o === "theirs" ? `${what}: ${where} is not PatchLens's own install, left as it is.` : `${what}: ${where} (${o === "same" ? "up to date" : o}).`;
+  const lines = [say("Command", short(cliFile(p)), cli), say("Skill", short(skillDir(p)), skill)];
+  if (cli !== "theirs" && !binOnPath(p, process.env.PATH)) {
+    lines.push(`${short(binDir(p))} is not on PATH: add it in your shell profile, then open a new terminal.`);
+  }
+  lines.push("Other agents: point them at SKILL.md in that folder.");
+  const warn = cli === "theirs" || skill === "theirs";
+  void (warn ? vscode.window.showWarningMessage : vscode.window.showInformationMessage)(`PatchLens: ${lines.join(" ")}`);
 }
 
 const PLACE_CHOICES: { label: string; place: Place; detail: string }[] = [

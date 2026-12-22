@@ -6,6 +6,7 @@
 !media/*.css
 !media/*.svg
 !schema/**
+!skill/**
 !package.json
 !README.md
 !LICENSE-MIT
